@@ -225,6 +225,19 @@ class ServedBase(HomeBase):
         """Its tool `tool`, called by the user (from its panel), as its preview's buttons call it."""
         return self.d.tool("latex", self.inst, tool, args, caller=None)
 
+    def guard(self, channel, path):
+        """What the apps say to agent `channel` about to change `path` with its harness's own edit tools, as its run's
+        edit guard asks (POST /api/apps/guard): why it may not (an app it is attached to refuses it), else None. The
+        call carries a run token of `channel`'s, as a run's edit guard does -- since Galaxia's step 32.3a one made as
+        an agent with none is refused -- minted in the test's home, as Galaxia's own conformance session mints one."""
+        from galaxia.agents.execution.runtime import run_tokens
+        query = urllib.parse.urlencode({"gatherer": "g", "channel": channel})
+        status, got, _ = self.d.ask("POST", f"/api/apps/guard?{query}", {"path": path},
+                                    headers={"Authorization": f"Bearer {run_tokens.mint(channel, home=self.d.home)}"})
+        if status >= 400:
+            raise AssertionError(f"POST /api/apps/guard: {status} {got!r}")
+        return got.get("deny")
+
 
 class ServedTest(ServedBase):
     """Its panel and its own routes on its origin, and its preview's tools as an agent's shell calls them."""
@@ -374,16 +387,16 @@ class EditToolsTest(ServedBase):
         self.assertEqual(self.tool("latex_read", {"path": new}), "     1\tone\n     2\tthree")
         self.assertIn("is in", self.tool("latex_edit", {"path": self.plot, "old_string": "'", "new_string": '"'}))   # twice
         self.assertIn("not in", self.tool("latex_edit", {"path": new, "old_string": "nine", "new_string": "ten"}))
-        self.assertIsNone(self.d.guard("g", "c1", new))                   # its own tools may change it
+        self.assertIsNone(self.guard("c1", new))                   # its own tools may change it
 
     def test_live_its_edit_lands_in_the_open_file_and_on_disk_and_its_own_edit_tool_is_pointed_there(self):
         self.opened()
-        self.assertIn("latex_edit", self.d.guard("g", "c1", self.plot))
+        self.assertIn("latex_edit", self.guard("c1", self.plot))
         said = self.tool("latex_edit", {"path": self.plot, "old_string": "print('drawing'", "new_string": "print('drew'"})
         self.assertIn("shows as it lands", said)
         self.assertIn("print('drew'", self.disk())
         self.assertIn("Open in the user's LaTeX editor (Live)", self.tool("latex_read", {"path": self.plot}))
-        self.assertIsNone(self.d.guard("g", "c2", self.plot))             # an actor not attached: its own tools
+        self.assertIn("latex_edit", self.guard("c2", self.plot))   # another agent of its group, not attached: told too
 
     def test_review_its_edit_is_a_proposal_and_it_is_told_what_the_user_chose(self):
         self.opened()
@@ -399,7 +412,7 @@ class EditToolsTest(ServedBase):
         self.assertIn("Do not wait for the user: carry on with your task", said)   # proposed, and on it goes
         self.assertEqual(self.disk(), was)                                # until the user accepts
         self.assertIn("import os, sys", self.tool("latex_read", {"path": self.plot}))   # its own, in
-        self.assertIn("Review", self.d.guard("g", "c1", self.plot))
+        self.assertIn("Review", self.guard("c1", self.plot))
         state = self.post("edit/settle_all", {"path": self.plot, "root": self.repo, "take": "theirs", "channel": "c1"})
         self.assertFalse(state["conflicts"])
         self.assertTrue(self.disk().startswith("import os, sys\n"))
@@ -425,9 +438,9 @@ class EditToolsTest(ServedBase):
         read = self.tool("latex_read", {"path": self.plot})
         self.assertIn("In the folder of the user's LaTeX editor (Review)", read)
         self.assertIn("import os, sys", read)                             # its own, in
-        self.assertIn("Review", self.d.guard("g", "c1", self.plot))      # its own Edit: pointed at latex_edit
-        self.assertIn("latex_edit", self.d.guard("g", "c1", self.plot))
-        self.assertIsNone(self.d.guard("g", "c2", self.plot))             # an actor not attached: its own tools
+        self.assertIn("Review", self.guard("c1", self.plot))      # its own Edit: pointed at latex_edit
+        self.assertIn("latex_edit", self.guard("c1", self.plot))
+        self.assertIn("latex_edit", self.guard("c2", self.plot))   # another agent of its group, not attached: told too
         src = os.path.dirname(self.plot)
         listed = self.at_json(f"edit/list?{urllib.parse.urlencode({'dir': src, 'root': self.repo})}")
         (entry,) = [e for e in listed["entries"] if e["name"] == os.path.basename(self.plot)]
@@ -449,9 +462,9 @@ class EditToolsTest(ServedBase):
         self.post("mode", {"mode": "handsoff"})
         self.assertIn("Ask them first", self.tool("latex_edit", {"path": self.plot, "old_string": "import sys",
                                                                   "new_string": "import os"}))
-        self.assertIn("Hands off", self.d.guard("g", "c1", self.plot))
+        self.assertIn("Hands off", self.guard("c1", self.plot))
         self.post("mode", {"mode": "live"})                               # live: a file open nowhere, on disk
-        self.assertIsNone(self.d.guard("g", "c1", self.plot))
+        self.assertIsNone(self.guard("c1", self.plot))
         self.assertIn("written on disk", self.tool("latex_edit", {"path": self.plot, "old_string": "import sys",
                                                                    "new_string": "import os"}))
 
@@ -463,7 +476,7 @@ class EditToolsTest(ServedBase):
     def test_hands_off_it_is_refused_and_a_write_around_it_is_merged_in(self):
         self.opened()
         self.post("mode", {"mode": "handsoff"})
-        self.assertIn("ask the user first", self.d.guard("g", "c1", self.plot))
+        self.assertIn("ask the user first", self.guard("c1", self.plot))
         self.assertIn("Ask them first", self.tool("latex_edit", {"path": self.plot, "old_string": "import sys",
                                                                   "new_string": "import os"}))
         self.around("# appended\n")
