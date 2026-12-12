@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import * as galaxia from "./galaxia/test";
 import { expect, test } from "./galaxia/test";
-import { editorPanel, endEditor, project, startEditor } from "./latex-home";
+import { editorPanel, endEditor, project, runToken, startEditor } from "./latex-home";
 
 // The apps' frames in one process in Chrome (Galaxia's oneProcess): the editor closed by its row's card (endEditor's
 // closePanel) is a hover from the page into the Sidebar's frame -- the list, where Galaxia draws it -- and on to its
@@ -31,6 +31,7 @@ test("in Review its actor's edit to a file not open is a proposal too, counted i
   expect((await saved).ok()).toBe(true); // the mode its backend has, before its actor's call
   // its actor's latex_edit, as Claude Code calls it: through the apps' MCP server
   const called = await request.post(`/mcp/${sid}`, {
+    headers: { Authorization: `Bearer ${await runToken(page, sid)}` }, // as its harness calls it: with its run's token
     data: {
       jsonrpc: "2.0",
       id: 1,
@@ -53,11 +54,6 @@ test("in Review its actor's edit to a file not open is a proposal too, counted i
   await expect(box).toHaveCount(1);
   await expect(box.locator(".ed-cf-theirs")).toContainText("second line, proposed");
   await expect(panel.locator(".ed-head .ed-pr-next")).toHaveCount(0); // none waits elsewhere now
-  // its actor detached first: told what the user chose, a never-started actor would stay listed, with that message
-  const detached = await request.post("/api/apps/detach", {
-    data: { gatherer: src.searchParams.get("gatherer"), instance: src.searchParams.get("instance"), channel: sid },
-  });
-  expect(detached.ok(), await detached.text()).toBe(true);
   await box.getByRole("button", { name: "Accept", exact: true }).click();
   await expect.poll(() => fs.readFileSync(notes, "utf8")).toBe("first line\nsecond line, proposed\n");
   await expect(row.locator(".mk.pr")).toHaveCount(0, { timeout: 10_000 });

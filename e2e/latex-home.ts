@@ -1,7 +1,7 @@
 // What the LaTeX editor's browser tests share: a project to open -- a git repository the test makes, with a script that
 // draws an SVG -- a file opened as an agent's link to it opens it (`ag://latex/file/<path>`, drawn as Chat draws a
-// message and clicked), the app's pane and panel, one started from the menu on a folder with its actor (and closed
-// again), and what a preview's PDF viewer says. The calls its panel makes over its own connection to Galaxia are held or
+// message and clicked), the app's pane and panel, one started as the reader starts an app -- the list's App Dock, "New
+// app" -- on a folder with its agent (and closed again), and what a preview's PDF viewer says. The calls its panel makes over its own connection to Galaxia are held or
 // changed with Galaxia's `holdCalls` (./galaxia/test).
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -10,6 +10,7 @@ import path from "node:path";
 import type { APIRequestContext, FrameLocator, Page } from "@playwright/test";
 import { atEnd, closePanel, expect } from "./galaxia/test";
 import { CLAUDE, openActor } from "./galaxia/home";
+import { openAppsMenu, sidebar, sidebarMenu, sidebarPopupPage } from "./galaxia/sidebar";
 
 export const editorPane = (page: Page) => page.locator("#top-row > .app-pane[data-app=latex]");
 export const editorPanel = (page: Page) => editorPane(page).frameLocator("iframe");
@@ -130,38 +131,72 @@ async function homeAs(page: Page, change: (home: Home) => Home) {
 
 const started = new Set<string>(); // the actors of the apps started, not yet forgotten
 
-/** A LaTeX editor started from the menu on `repo`, with its actor (Claude Code set up here, the page's stream held back;
- * the actor's session is only made, never run): the actor's row, and how to put the home back. */
+/** The App Dock's "New app" menu, open, and its LaTeX editor's box: the one each starts it from. */
+export const newAppMenu = (page: Page) => sidebarMenu(page);
+export const newEditorBox = (page: Page) =>
+  sidebarPopupPage(page).getByRole("dialog", { name: "New LaTeX Editor on its own" });
+
+/** A LaTeX editor started on `repo` as the reader starts an app (Claude Code set up here, the page's stream held back;
+ * its agent's session is only made, never run): the list's App Dock, "New app", its "LaTeX Editor…", the project's
+ * folder typed in its box and Claude Code picked to run its agent on. An app started so is on its own -- a group of its
+ * own, sharing context with none ("self:<its agent>") -- its mark in the Dock, its agent the one attached to its
+ * instance, the two one task in the list (the platform's task_links.py): that task's row, the agent's session, the
+ * pane's address, and how to put the home back. */
 export async function startEditor(page: Page, repo: string) {
   await claudeRuns(page);
   await openActor(page, CLAUDE);
-  const row = (await list(page)).locator("#agents .gatherer-row").first();
-  await row.hover();
-  await row.locator("button.new-more").click();
-  await (await listMenus(page)).locator(".row-menu[role=menu]").getByText("LaTeX Editor…", { exact: true }).click();
-  const box = (await listMenus(page)).locator(".start-box[role=dialog]", { hasText: "New LaTeX Editor" });
-  await box.locator("input").fill(repo);
-  await box.locator("button.go").first().click();
+  await openAppsMenu(page);
+  await newAppMenu(page).getByRole("menuitem", { name: "LaTeX Editor…", exact: true }).click();
+  const box = newEditorBox(page);
+  await box.getByRole("textbox", { name: "Folder" }).fill(repo);
+  await box.getByRole("button", { name: "Claude Code" }).click();
   await expect(editorPane(page)).toHaveCount(1);
-  // the app and its actor, one task (the platform's task_links.py): the task's row shown, the app's mark among its
-  // faces; its actor, the one attached to the app's instance
-  const actor = (await list(page)).locator("#agents .agent.task:has(> .a-main[aria-current=true])");
-  const mark = /^(https?:\/\/[^/]+)?\/apps\/mark\/latex\.svg$/; // (the Sidebar's frame, of an origin of its own: the whole address)
-  await expect(actor.locator(".t-faces img.t-app")).toHaveAttribute("src", mark);
-  await expect(actor.locator(".t-faces .t-face")).toHaveCount(1);
   const src = new URL((await editorPane(page).locator("iframe").getAttribute("src")) || "");
-  const listed = await (await page.request.get(`/api/apps?gatherer=${src.searchParams.get("gatherer")}`)).json();
-  const sid: string = (listed.attached[src.searchParams.get("instance") || ""] || [])[0] || "";
+  const gatherer = src.searchParams.get("gatherer") || "";
+  const instance = src.searchParams.get("instance") || "";
+  const listed = await (await page.request.get(`/api/apps?gatherer=${encodeURIComponent(gatherer)}`)).json();
+  const sid: string = (listed.attached[instance] || [])[0] || "";
   expect(sid).toMatch(/^[0-9a-f-]{36}$/);
+  expect(gatherer).toBe(`self:${sid}`); // on its own: its agent's group
   started.add(sid);
   atEnd(async (p) => {
-    // the test failed before its endEditor: the actor forgotten all the same (the app closed with every app)
+    // the test failed before its endEditor: the agent forgotten all the same (the app closed with every app)
     if (started.delete(sid)) await p.request.post("/api/discard", { data: { session_id: sid } });
   });
-  return { actor, sid, src };
+  // its mark in the Dock (the Sidebar's frame, of an origin of its own: the mark's whole address), and the task of the
+  // app and its agent in the list
+  const mark = /^(https?:\/\/[^/]+)?\/apps\/mark\/latex\.svg$/;
+  await expect(sidebar(page).locator(`.app-dock .dock-entry[data-instance="${instance}"] img.app-mark`)).toHaveAttribute(
+    "src",
+    mark,
+  );
+  const actor = sidebar(page).locator(`#agents .agent.task[data-key^="${gatherer}/"]`);
+  await expect(actor).toHaveCount(1);
+  // the way back to it once the reader has gone elsewhere (its task's row is folded away with the App agents then)
+  const dock = sidebar(page).locator(`.app-dock .dock-entry[data-instance="${instance}"] button.dock-app`);
+  return { actor, dock, sid, src };
 }
 
-/** The home as it was, for the tests after: the app closed, its actor (never started) forgotten. */
+/** A run token of agent `sid`'s, as the agent service gives each run it launches one: a call made as an agent -- its
+ * MCP server's, as its harness makes it -- carries one (Galaxia's step 32.3a: one with none is refused). Minted in the
+ * test's home (its /api/home's `home`), as Galaxia's own tests mint one (run_tokens.py's `mint`), with the Python
+ * Galaxia is installed in (GALAXIA_PYTHON, as playwright.config.ts has it). */
+export async function runToken(page: Page, sid: string): Promise<string> {
+  const home = String((await (await page.request.get("/api/home")).json()).home || "");
+  expect(home).not.toBe("");
+  return execFileSync(process.env.GALAXIA_PYTHON || "python3", [
+    "-c",
+    "import sys; from galaxia.agents.execution.runtime import run_tokens; print(run_tokens.mint(sys.argv[1], home=sys.argv[2]))",
+    sid,
+    home,
+  ])
+    .toString()
+    .trim();
+}
+
+/** The home as it was, for the tests after: the app closed, and its agent with it -- an app's own agents are closed
+ * with it, and one never messaged (only made, as the tests' are) forgotten (Galaxia's agents.close, DESIGN.md 44.7), so
+ * there is no session of it left to discard. */
 export async function endEditor(page: Page, request: APIRequestContext, sid: string, src: URL) {
   await closePanel(page, editorPane(page));
   await expect(editorPane(page)).toHaveCount(0);
@@ -169,8 +204,9 @@ export async function endEditor(page: Page, request: APIRequestContext, sid: str
     data: { gatherer: src.searchParams.get("gatherer"), instance: src.searchParams.get("instance") },
   });
   expect(closed.ok()).toBe(true);
-  const discarded = await request.post("/api/discard", { data: { session_id: sid } });
-  expect(discarded.ok(), await discarded.text()).toBe(true);
+  await expect
+    .poll(async () => (await request.post("/api/discard", { data: { session_id: sid } })).text())
+    .toContain(`no session ${sid}`);
   started.delete(sid);
 }
 
@@ -179,10 +215,4 @@ const SIDEBAR = "#slot-side > .app-pane[data-app=sidebar] > iframe";
  * the page itself. */
 export async function list(page: Page): Promise<Page | FrameLocator> {
   return (await page.locator(SIDEBAR).count()) ? page.frameLocator(SIDEBAR) : page;
-}
-/** Where the list's menus and boxes open: the Sidebar's popup (its page, once placed), or the page itself. */
-export async function listMenus(page: Page): Promise<Page | FrameLocator> {
-  return (await page.locator(SIDEBAR).count())
-    ? page.locator(".app-popup[data-app=sidebar]:not(.waiting):not(.placing):not(.grow)").frameLocator("iframe")
-    : page;
 }

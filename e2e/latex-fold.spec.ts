@@ -24,8 +24,8 @@ test("the LaTeX editor's text folds away beside its preview, the preview taking 
 }) => {
   const { repo } = project();
   fs.writeFileSync(path.join(repo, "notes.tex"), "% notes\n");
-  const { actor, sid, src } = await startEditor(page, repo);
-  const task = (await list(page)).locator(`#agents .agent[data-key="${await actor.getAttribute("data-key")}"]`); // the LaTeX editor's task
+  const { dock, sid, src } = await startEditor(page, repo);
+  const task = dock; // the way back to the LaTeX editor: its mark in the App Dock (its task's row folds away with the App agents once left)
   const panel = editorPanel(page);
   const hide = panel.getByRole("button", { name: "Hide the text" });
   const bar = panel.getByRole("button", { name: "Show the text" });

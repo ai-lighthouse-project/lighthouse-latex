@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import * as galaxia from "./galaxia/test";
 import { appFrame, expect, test } from "./galaxia/test";
-import { editorPanel, endEditor, project, startEditor } from "./latex-home";
+import { editorPanel, endEditor, project, runToken, startEditor } from "./latex-home";
 
 // The apps' frames in one process in Chrome (Galaxia's oneProcess): the editor closed by its row's card (endEditor's
 // closePanel) is a hover from the page into the Sidebar's frame -- the list, where Galaxia draws it -- and on to its
@@ -128,6 +128,7 @@ test("⌘B and ⌘I make a Markdown or LaTeX file's selection bold and italic, a
   await open(md);
   await panel.locator(".ed-mode-pick select").selectOption("review");
   const called = await request.post(`/mcp/${sid}`, {
+    headers: { Authorization: `Bearer ${await runToken(page, sid)}` }, // as its harness calls it: with its run's token
     data: {
       jsonrpc: "2.0",
       id: 1,
