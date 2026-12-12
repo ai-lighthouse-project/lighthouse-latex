@@ -1,9 +1,11 @@
 """The LaTeX editor's Overleaf part (overleaf.py): who changed a paper's lines on Overleaf -- a diff's pieces placed on
 the file as it is here, the user's own Dropbox's left out; a file put in whole (removed and added again) compared before
 and after; who changed which file from the changes one by one (not the updates, which merge people); the sign-in kept,
-and found lapsed; a Dropbox-synced folder's project found by its name; and the panel's routes (overleaf, overleaf/link,
-overleaf/changes, overleaf/files: its backend in this process, against the fake Galaxia) -- against a stand-in for
-Overleaf's site, here, that answers as its History panel's endpoints do."""
+and found lapsed; a Dropbox-synced folder's project found by its name; the user's projects, and where each is here; and
+the panel's routes (overleaf, overleaf/link, overleaf/changes, overleaf/files, overleaf/projects: its backend in this
+process, against the fake Galaxia) -- against a stand-in for Overleaf's site, here, that answers as its History panel's
+endpoints and its projects page do."""
+import html
 import http.server
 import json
 import os
@@ -85,11 +87,52 @@ class AttributeTest(unittest.TestCase):
         self.assertIsNone(O.project_root(top))
 
 
+def recent(*projects):
+    """The projects page's own list (ol-prefetchedProjectsBlob), of (id, name, at, who | None, archived)."""
+    return {"totalSize": len(projects), "projects": [
+        {"id": i, "name": n, "lastUpdated": datetime.fromtimestamp(at, timezone.utc).isoformat().replace("+00:00", "Z"),
+         "lastUpdatedBy": who and {"id": who, "email": f"{who[:3]}@x.edu", "firstName": "Pat", "lastName": "Lee"},
+         "archived": gone, "trashed": False, "accessLevel": "owner"} for i, n, at, who, gone in projects]}
+
+
+class ProjectsTest(unittest.TestCase):
+    """The user's projects: when each was edited last and by whom, as their projects page says, and each one's folder
+    here, Overleaf's Dropbox sync's, by its name."""
+
+    def test_the_projects_page_s_own_list_read_with_who_and_when_the_archived_left_out(self):
+        page = (f'<meta name="ol-user_id" content="{ME}"><meta name="ol-prefetchedProjectsBlob" data-type="json" '
+                f'content="{html.escape(json.dumps(recent(("p1", "A & B <draft>", NOW - 60, CO, False), ("p2", "Old", NOW - 9000, None, False), ("p3", "Gone", NOW, CO, True))))}">')
+        got = O.recent_projects(page)
+        self.assertEqual([(p["id"], p["name"], p["by"] and p["by"]["name"]) for p in got],
+                         [("p1", "A & B <draft>", "Pat Lee"), ("p2", "Old", None)])
+        self.assertAlmostEqual(got[0]["updated"], NOW - 60, places=0)
+        self.assertEqual(O.recent_projects('<meta name="ol-user_id" content="x">'), [])     # none on the page
+        self.assertEqual(O.recent_projects('<meta name="ol-prefetchedProjectsBlob" content="{not json">'), [])
+
+    def test_each_project_s_folder_by_its_name_or_the_same_but_for_case(self):
+        home = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(__import__("shutil").rmtree, home)
+        os.makedirs(os.path.join(home, "paper"))
+        os.makedirs(os.path.join(home, "Thesis"))
+        open(os.path.join(home, "notes.txt"), "w").close()                        # a file: no project's folder
+        ps = [{"id": "1", "name": "paper"}, {"id": "2", "name": "thesis"}, {"id": "3", "name": "notes.txt"},
+              {"id": "4", "name": "elsewhere"}]
+        self.assertEqual(O.local_folders(ps, home), {"1": os.path.join(home, "paper"), "2": os.path.join(home, "Thesis")})
+        self.assertEqual(O.local_folders(ps, None), {})
+        was = O.DROPBOX_HOMES
+        self.addCleanup(setattr, O, "DROPBOX_HOMES", was)
+        O.DROPBOX_HOMES = (os.path.join(home, "nowhere"), home)
+        self.assertEqual(O.dropbox_home(), home)
+        O.DROPBOX_HOMES = (os.path.join(home, "nowhere"),)
+        self.assertIsNone(O.dropbox_home())
+
+
 class _Overleaf(http.server.BaseHTTPRequestHandler):
     """Overleaf's endpoints, as the History panel reads them: a session that is the user's, or a visitor's."""
     updates = []
     diffs = {}
     raw = None                                       # (the first change's version, [change]); None: /changes not served
+    recent = None                                    # the projects page's own list (ol-prefetchedProjectsBlob); None: none
     page = 2000
     asked = []
 
@@ -107,8 +150,10 @@ class _Overleaf(http.server.BaseHTTPRequestHandler):
         if url.path == "/login":
             return self.reply(200, "<html>sign in</html>", "text/html")
         if url.path == "/project":
-            return self.reply(200, f'<meta name="ol-user_id" content="{ME}"><meta name="ol-usersEmail" content="me@x.edu">',
-                              "text/html")
+            blob = "" if _Overleaf.recent is None else \
+                f'<meta name="ol-prefetchedProjectsBlob" data-type="json" content="{html.escape(json.dumps(_Overleaf.recent))}">'
+            return self.reply(200, f'<meta name="ol-user_id" content="{ME}"><meta name="ol-usersEmail" content="me@x.edu">'
+                                   + blob, "text/html")
         if url.path == "/user/projects":
             return self.reply(200, {"projects": [{"_id": "c" * 24, "name": "paper"}, {"_id": "d" * 24, "name": "other"}]})
         if url.path.endswith("/updates"):
@@ -157,6 +202,7 @@ class SiteBase:
                              change(ME, NOW - 120, edit("sec/a.tex"), origin="dropbox"),
                              change(CO, NOW - 61, edit("sec/a.tex")), change(CO, NOW - 60, edit("sec/a.tex"))])
         _Overleaf.page = 2000
+        _Overleaf.recent = None
 
 
 class AccountTest(SiteBase, unittest.TestCase):
@@ -401,6 +447,66 @@ class RoutesTest(SiteBase, unittest.TestCase):
         app.overleaf.sign_out()
         got = self.ok("overleaf/changes", query={"path": path, "since": "0"})
         self.assertEqual(got["lines"], [])
+
+    def dropbox(self):
+        """A Dropbox sync's folder of Overleaf projects, here: "paper"'s folder in it, with a main.tex."""
+        home = os.path.join(os.path.realpath(tempfile.mkdtemp()), "Dropbox", "Apps", "Overleaf")
+        self.addCleanup(__import__("shutil").rmtree, os.path.dirname(os.path.dirname(os.path.dirname(home))))
+        os.makedirs(os.path.join(home, "paper", "sec"))
+        with open(os.path.join(home, "paper", "main.tex"), "w") as fh:
+            fh.write("\\documentclass{article}\n")
+        was = O.DROPBOX_HOMES
+        self.addCleanup(setattr, O, "DROPBOX_HOMES", was)
+        O.DROPBOX_HOMES = (home,)
+        return home
+
+    def test_the_user_s_projects_and_where_each_is_here_remembered_when_overleaf_can_t_be_asked(self):
+        home = self.dropbox()
+        got = self.ok("overleaf/projects")                        # not signed in: none known yet
+        self.assertEqual((got["projects"], got["stale"], got["dropbox"]), ([], True, home))
+        self.assertIn("signed_out", got)
+        app = self.latex
+        app.overleaf._signed_in([{"name": "overleaf_session2", "value": "good"}])
+        _Overleaf.recent = recent(("d" * 24, "other", NOW - 30, CO, False))
+        self.ok("overleaf/link", {"url": f"https://www.overleaf.com/project/{'d' * 24}"})   # "other": this folder
+        got = self.ok("overleaf/projects")
+        self.assertFalse(got["stale"])
+        self.assertEqual([(p["name"], p["by"] and p["by"]["name"], (p["folder"] or {}).get("how")) for p in got["projects"]],
+                         [("other", "Pat Lee", "linked"), ("paper", None, "dropbox")])   # the latest edited first
+        paper = got["projects"][1]
+        self.assertEqual(paper["folder"], {"path": os.path.join(home, "paper"), "how": "dropbox",
+                                           "main": os.path.join(home, "paper", "main.tex")})
+        self.assertEqual(paper["url"], f"{O.SITE}/project/{'c' * 24}")
+        self.assertEqual(got["projects"][0]["folder"]["path"], self.repo)
+        # the sign-in lapses: the list as it was last read, said to be so
+        app.overleaf._keep({**app.overleaf.kept(), "cookie": "lapsed"})
+        app.overleaf._listing = (0.0, [])
+        app.overleaf._projects = (0.0, [])
+        got = self.ok("overleaf/projects")
+        self.assertTrue(got["stale"])
+        self.assertIn("signed_out", got)
+        self.assertEqual([p["name"] for p in got["projects"]], ["other", "paper"])
+        app.overleaf.sign_out()                                   # signed out here: forgotten with the sign-in
+        self.assertEqual(self.ok("overleaf/projects")["projects"], [])
+
+    def test_the_project_is_the_folder_shown_s_else_the_instance_s(self):
+        home = self.dropbox()
+        self.latex.overleaf._signed_in([{"name": "overleaf_session2", "value": "good"}])
+        shown = os.path.join(home, "paper")
+        self.assertIsNone(self.ok("overleaf")["project"])                          # this folder: none
+        got = self.ok("overleaf", query={"root": shown})
+        self.assertEqual((got["project"]["name"], got["project"]["how"], got["synced"]), ("paper", "auto", "paper"))
+        self.ok("overleaf/link", {"url": f"https://www.overleaf.com/project/{'d' * 24}"})   # this folder's: "other"
+        self.assertEqual(self.ok("overleaf", query={"root": shown})["project"]["name"], "paper")    # still the shown one
+        self.assertEqual(self.ok("overleaf", query={"root": os.path.join(self.repo, "sec")})["project"]["name"], "other")
+        self.assertEqual(self.ok("overleaf", query={"root": home})["project"]["name"], "other")   # none: the instance's
+        path = os.path.join(shown, "sec", "a.tex")
+        with open(path, "w") as fh:
+            fh.write("one\ntwo\nthree\n")
+        got = self.ok("overleaf/changes", query={"path": path, "root": shown, "since": str(NOW - 3600)})
+        self.assertEqual((got["project"]["name"], [l["line"] for l in got["lines"]]), ("paper", [2]))
+        got = self.ok("overleaf/files", query={"root": shown, "since": str(NOW - 3600)})
+        self.assertEqual(list(got["files"]), [path])
 
 
 if __name__ == "__main__":

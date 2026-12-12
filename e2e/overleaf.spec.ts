@@ -5,6 +5,9 @@
 // for by the panel's requests to its backend (overleaf, overleaf/files, overleaf/changes), answered here: a project
 // linked and signed in, and a co-author who changed one of its files a minute ago. Its menu says who changed the file
 // open -- with none open, the project -- as Overleaf's history has it, whether or not their change is in the file here.
+// It also lists the reader's Overleaf projects (overleaf/projects), each with where it is here: one opened from it (the
+// tree moved to its folder, its main.tex open, and the project asked for that folder), one not here pointing to
+// Overleaf's own Dropbox sync.
 import fs from "node:fs";
 import path from "node:path";
 import type { Route } from "@playwright/test";
@@ -121,6 +124,89 @@ test("its Overleaf menu says who changed the file there from Overleaf's history,
   await expect(panel.locator(".cm-content")).toContainText("Hello.");
   await button.click();
   await expect(menu).toContainText("No one else changed this file on Overleaf in the last");
+  await button.click();
+  await endEditor(page, request, sid, src);
+});
+
+test("its Overleaf menu lists the reader's projects, each where it is here: one opened from it, one not here pointing to Overleaf's Dropbox sync", async ({
+  page,
+  request,
+}) => {
+  const { repo } = project();
+  fs.writeFileSync(path.join(repo, "paper.tex"), "\\documentclass{article}\n\\begin{document}\nHello.\n\\end{document}\n");
+  const thesis = project().repo; // another project's folder: its Dropbox copy
+  fs.writeFileSync(path.join(thesis, "main.tex"), "\\documentclass{article}\n\\begin{document}\nThe thesis.\n\\end{document}\n");
+  const pat = { id: "u2", name: "Pat Lee", email: "pat@x.edu" };
+  const roots: string[] = [];
+  await page.route(
+    (u) => u.pathname === "/api/overleaf",
+    (route: Route) => {
+      const root = new URL(route.request().url()).searchParams.get("root") || "";
+      roots.push(root);
+      return route.fulfill({
+        json: {
+          signed_in: { email: "me@example.com", user_id: "me" },
+          project: root === thesis ? { id: "p2", name: "Thesis", how: "auto", root: thesis } : null,
+          synced: root === thesis ? "Thesis" : null,
+        },
+      });
+    },
+  );
+  await page.route((u) => u.pathname === "/api/overleaf/files", (route: Route) => route.fulfill({ json: { files: {}, people: [] } }));
+  await page.route((u) => u.pathname === "/api/overleaf/changes", (route: Route) =>
+    route.fulfill({ json: { lines: [], people: [] } }),
+  );
+  await page.route((u) => u.pathname === "/api/overleaf/projects", (route: Route) =>
+    route.fulfill({
+      json: {
+        dropbox: "/Users/me/Dropbox/Apps/Overleaf",
+        stale: false,
+        at: NOW,
+        projects: [
+          { id: "p2", name: "Thesis", access: "owner", updated: NOW - 120, by: pat, url: "https://www.overleaf.com/project/p2",
+            folder: { path: thesis, how: "dropbox", main: path.join(thesis, "main.tex") } },
+          { id: "p3", name: "Grant proposal", access: "readWrite", updated: 0, by: null,
+            url: "https://www.overleaf.com/project/p3", folder: null },
+        ],
+      },
+    }),
+  );
+  const { sid, src } = await startEditor(page, repo);
+  const panel = editorPanel(page);
+  const button = panel.locator(".ed-head .ed-ol-btn");
+  const menu = panel.locator(".ed-olpop");
+  const rows = menu.locator(".ed-ol-proj");
+
+  await button.click();
+  await expect(menu).toContainText("Your projects");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText("Thesis");
+  await expect(rows.nth(0)).toContainText("by Pat Lee · in your Dropbox");
+  await expect(rows.nth(1)).toContainText("Grant proposal");
+  await expect(rows.nth(1)).toContainText("not on this machine");
+  await expect(rows.nth(1).locator("a")).toHaveAttribute("href", "https://www.overleaf.com/project/p3");
+  await expect(menu.locator(".ed-ol-pnote")).toContainText("1 of them isn't on this machine");
+  await expect(menu.locator(".ed-ol-pnote a")).toHaveAttribute("href", "https://www.overleaf.com/user/settings");
+  // found by typing
+  const find = menu.locator(".ed-ol-find");
+  await find.fill("gra");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("Grant proposal");
+  await find.fill("nothing like it");
+  await expect(rows).toHaveCount(0);
+  await expect(menu).toContainText("None of your projects is called “nothing like it”.");
+  await find.fill("");
+  await expect(rows).toHaveCount(2);
+
+  // opened: the tree on its folder, its main.tex open, and the project of that folder asked for
+  await rows.nth(0).getByRole("button", { name: "Open Thesis" }).click();
+  await expect(menu).toHaveCount(0);
+  await expect(panel.locator(".cm-content")).toContainText("The thesis.");
+  await expect(panel.locator(".ed-head .ed-path")).toContainText("main.tex");
+  await expect.poll(() => roots.includes(thesis)).toBe(true);
+  await button.click();
+  await expect(menu).toContainText("Project: Thesis (this folder is its Dropbox copy)");
+  await expect(rows.nth(0).getByRole("button")).toHaveText("Shown");
   await button.click();
   await endEditor(page, request, sid, src);
 });

@@ -6,6 +6,9 @@ Dropbox/Apps/Overleaf/<project>), and so changes on disk with no actor's name on
                    alone), taken from a Chrome window they sign in in (signin.py: any way Overleaf lets them -- a
                    password, Google, their institution); `get` a page of the site as them, SignedOut when it lapsed
     project_root   the folder of a Dropbox-synced project a path is in, and the project's name
+    listing        the user's projects, the latest edited first, with when and by whom where their projects page says
+                   it -- remembered in the app's data folder, for when Overleaf can't be asked -- and where each is on
+                   this machine (local_folders: the folder Overleaf's Dropbox sync keeps it in, found by its name)
     History        a project's history, read through the endpoints Overleaf's own History panel reads (not a
                    published API: they may change): its updates (versions close in time merged, with everyone who
                    made them), its changes (each version alone: who made it, and what it did to which file), a file's
@@ -21,6 +24,7 @@ Git (Overleaf's git integration) cannot say this: it makes one commit for whatev
 credited to whoever changed it last (checked on a real project: the whole paper, one person's)."""
 
 import difflib
+import html
 import json
 import os
 import re
@@ -41,12 +45,16 @@ AGENT = "ag-latex-editor"
 TIMEOUT = 20.0              # seconds a request to Overleaf is waited for
 FRESH = 10.0                # seconds a project's updates are kept before they are asked for again
 PROJECTS_FRESH = 300.0      # seconds the user's projects (to find one by name) are kept
+LISTING_FRESH = 60.0        # seconds the projects' list (with when each was edited last) is kept
 PAGES = 6                   # the most pages of updates read back for one window (each at least 40 versions)
 CHANGE_PAGES = 5            # the most pages of changes read for one window (each up to 2000)
 TEXTS = 400                 # the most files' texts at a version kept (a version's text never changes)
 AT_ONCE = 6                 # texts asked for at once
 LINE_TEXT = 300             # the most characters of a piece's text kept for its line
 DROPBOX_TOP = re.compile(r"/Apps/Overleaf/([^/]+)")
+DROPBOX_HOMES = ("~/Library/CloudStorage/Dropbox/Apps/Overleaf", "~/Dropbox/Apps/Overleaf")   # where Overleaf's
+                            # Dropbox sync keeps the user's projects, a folder each: the first of them found
+PREFETCHED = re.compile(r'<meta\s+name="ol-prefetchedProjectsBlob"[^>]*content="([^"]*)"')
 
 
 class SignedOut(Exception):
@@ -78,10 +86,12 @@ class Account:
     def __init__(self, folder: str):
         self.folder = folder
         self.path = os.path.join(folder, "overleaf.json")
+        self.listed = os.path.join(folder, "overleaf-projects.json")
         self.profile = os.path.join(folder, "overleaf-signin")
         self.lock = threading.Lock()
         self.signing: Optional[signin.SignIn] = None
         self._projects: Tuple[float, List[dict]] = (0.0, [])
+        self._listing: Tuple[float, List[dict]] = (0.0, [])
 
     # -- the sign-in kept
 
@@ -93,21 +103,23 @@ class Account:
             return None
         return got if isinstance(got, dict) and got.get("cookie") else None
 
-    def _keep(self, got: dict) -> None:
+    def _keep(self, got: dict, path: Optional[str] = None) -> None:
+        path = path or self.path
         os.makedirs(self.folder, exist_ok=True)
-        fd = os.open(self.path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        fd = os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w") as fh:
             json.dump(got, fh)
-        os.replace(self.path + ".new", self.path)
+        os.replace(path + ".new", path)
 
     def sign_out(self) -> None:
-        """The sign-in forgotten here (Overleaf's session itself left as it is)."""
+        """The sign-in forgotten here, and the projects remembered with it (Overleaf's session itself left as it is)."""
         with self.lock:
-            self._projects = (0.0, [])
-            try:
-                os.remove(self.path)
-            except FileNotFoundError:
-                pass
+            self._projects = self._listing = (0.0, [])
+            for path in (self.path, self.listed):
+                try:
+                    os.remove(path)
+                except FileNotFoundError:
+                    pass
 
     # -- signing in
 
@@ -135,7 +147,7 @@ class Account:
         got = {"cookie": value, **who, "at": time.time()}
         with self.lock:
             self._keep(got)
-            self._projects = (0.0, [])
+            self._projects = self._listing = (0.0, [])
         return who
 
     def cancel(self) -> None:
@@ -198,16 +210,114 @@ class Account:
         at, got = self._projects
         if time.time() - at < PROJECTS_FRESH and got:
             return got
-        got = [{"id": p.get("_id") or p.get("id"), "name": p.get("name") or ""}
+        got = [{"id": p.get("_id") or p.get("id"), "name": p.get("name") or "", "access": p.get("accessLevel") or ""}
                for p in self.json("/user/projects").get("projects", [])]
         self._projects = (time.time(), got)
         return got
+
+    def listing(self) -> List[dict]:
+        """The user's projects, the latest edited first: [{id, name, access, updated (seconds; 0: not said), by (who
+        edited it last, as person; None: not said)}] -- all of them by name (/user/projects: neither archived nor
+        trashed), and the latest edited, those their projects page lists itself (recent_projects), with when and by
+        whom. Kept LISTING_FRESH seconds, and remembered (remembered) as each is read."""
+        at, got = self._listing
+        if time.time() - at < LISTING_FRESH and got:
+            return got
+        listed = {p["id"]: {**p, "updated": 0.0, "by": None} for p in self.projects()}
+        try:
+            _, page = self.get("/project", "text/html")
+            for p in recent_projects(page.decode("utf-8", "replace")):
+                if p["id"] in listed:
+                    listed[p["id"]].update(updated=p["updated"], by=p["by"])
+        except OverleafError:
+            pass                                    # their names alone
+        got = sorted(listed.values(), key=lambda p: (-p["updated"], p["name"].lower()))
+        now = time.time()
+        with self.lock:
+            self._listing = (now, got)
+            self._keep({"at": now, "user_id": (self.kept() or {}).get("user_id", ""), "projects": got}, self.listed)
+        return got
+
+    def remembered(self) -> Tuple[float, List[dict]]:
+        """The projects last listed, and when (seconds): (0, []) none."""
+        try:
+            with open(self.listed) as fh:
+                got = json.load(fh)
+        except (OSError, ValueError):
+            return 0.0, []
+        if not isinstance(got, dict) or not isinstance(got.get("projects"), list):
+            return 0.0, []
+        return float(got.get("at") or 0), [p for p in got["projects"] if isinstance(p, dict) and p.get("id")]
 
     def find(self, name: str) -> Optional[dict]:
         """The user's project called `name` (as its Dropbox folder is) -- one only, else None."""
         ps = self.projects()
         same = [p for p in ps if p["name"] == name] or [p for p in ps if p["name"].lower() == name.lower()]
         return same[0] if len(same) == 1 else None
+
+
+def recent_projects(page: str) -> List[dict]:
+    """The projects Overleaf's projects page lists itself as it loads (its `ol-prefetchedProjectsBlob`: the latest
+    edited, 20 or so; not a published API: it may change): [{id, name, updated (seconds), by (person; None: not said)}],
+    neither archived nor trashed -- none, if the page has none (or no longer so)."""
+    m = PREFETCHED.search(page)
+    if not m:
+        return []
+    try:
+        blob = json.loads(html.unescape(m.group(1)))
+    except ValueError:
+        return []
+    got = []
+    for p in blob.get("projects") or [] if isinstance(blob, dict) else []:
+        if not isinstance(p, dict) or not p.get("id") or p.get("archived") or p.get("trashed"):
+            continue
+        by = p.get("lastUpdatedBy")
+        got.append({"id": str(p["id"]), "name": str(p.get("name") or ""), "updated": _seconds(p.get("lastUpdated")),
+                    "by": person({"id": by.get("id"), "first_name": by.get("firstName"), "last_name": by.get("lastName"),
+                                  "email": by.get("email")}) if isinstance(by, dict) else None})
+    return got
+
+
+def _seconds(iso) -> float:
+    """An ISO time, in seconds (0: none, or not one)."""
+    try:
+        return datetime.fromisoformat(str(iso or "").replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def dropbox_home() -> Optional[str]:
+    """The folder Overleaf's Dropbox sync keeps the user's projects in on this machine, real (the first of
+    DROPBOX_HOMES there); None: none -- the sync not set up here."""
+    for home in DROPBOX_HOMES:
+        real = os.path.realpath(os.path.expanduser(home))
+        if os.path.isdir(real):
+            return real
+    return None
+
+
+def local_folders(projects: List[dict], home: Optional[str]) -> Dict[str, str]:
+    """Each project's folder in `home` (dropbox_home's), by its name -- the same, or else the same but for case, if
+    only one is: {project id: its folder}. Only the folders' names are read (a file's contents, Dropbox may keep online
+    only, downloading it as it is read)."""
+    if not home:
+        return {}
+    try:
+        names = [e.name for e in os.scandir(home) if e.is_dir()]
+    except OSError:
+        return {}
+    exact, lower = set(names), {}
+    for n in names:
+        lower.setdefault(n.lower(), []).append(n)
+    got = {}
+    for p in projects:
+        name = p.get("name") or ""
+        same = name if name in exact else (lower.get(name.lower()) or [None, None])
+        if isinstance(same, list):
+            same = same[0] if len(same) == 1 else None
+        if same:
+            got[p["id"]] = os.path.join(home, same)
+    return got
 
 
 class History:

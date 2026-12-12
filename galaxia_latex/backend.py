@@ -9,9 +9,12 @@ route each:
     preview/about, preview/files/<token>/<rel...>, preview/synctex  the project's preview and what it made (a file it
                                                                     made served by Galaxia from disk: Response.file_at)
     overleaf, overleaf/signin, signout, cancel, link, files,        who changed the paper on Overleaf (overleaf.py):
-    changes                                                         the user's sign-in, the instance's project, which
-                                                                    files each person changed, and a file's lines
-                                                                    credited to who changed them there
+    changes                                                         the user's sign-in, the project of the folder the
+                                                                    panel shows (its `root`), which files each person
+                                                                    changed, and a file's lines credited to who
+                                                                    changed them there
+    overleaf/projects                                               the user's Overleaf projects, and where each is on
+                                                                    this machine
 
 A refusal is the platform's: {error: kind, message} with its status (a preview's, runs.PreviewError, invalid).
 
@@ -27,7 +30,9 @@ A folder synced with an Overleaf project (Overleaf's Dropbox sync) is that proje
 has signed in to Overleaf (from the panel: a Chrome window of its own, the session kept in the app's data folder); or
 the one the user names (`latex.overleaf` {project, name, root, by}: "" none, back to the folder's own). The file open's
 lines changed there -- by a co-author, or by the user on overleaf.com, not through their own Dropbox -- are credited
-to who changed them, as its panel asks (`overleaf/changes`, each few seconds while the file is open).
+to who changed them, as its panel asks (`overleaf/changes`, each few seconds while the file is open). The project is
+that of the folder the panel shows, which the user may move to another project's (from the list of their projects,
+overleaf/projects) -- else, the instance's folder's.
 
 It takes over the Editor's instances (the app it was, before the Files app and it were made of it: `replaces`) on a
 folder with a LaTeX source at its top (`takes_over`); the Files app takes the rest.
@@ -82,6 +87,17 @@ def takes_over(instance: Instance) -> int:
     except OSError:
         return 0
     return 2 if any(n.lower().endswith(TEX) for n in names) else 0
+
+
+def _under(path: str, folder: str) -> bool:
+    """Whether `path` is `folder` or in it (both real)."""
+    if not path or not folder:
+        return False
+    a, b = os.path.realpath(path), os.path.realpath(folder)
+    try:
+        return os.path.commonpath([a, b]) == b
+    except ValueError:
+        return False
 
 
 @contextlib.contextmanager
@@ -154,7 +170,11 @@ def _routes(requests: Any, latex: "Latex") -> None:
 
     @get("overleaf")
     def overleaf(here, query):
-        return latex.overleaf_view(_bound(here))
+        return latex.overleaf_view(_bound(here), query.get("root") or None)
+
+    @get("overleaf/projects")
+    def projects(here, query):
+        return latex.overleaf_projects(_bound(here))
 
     @post("overleaf/signin")
     def sign_in(here, body):
@@ -392,32 +412,72 @@ class Latex:
 
     # -- Overleaf (overleaf.py)
 
-    def overleaf_project(self, here: Here) -> Optional[dict]:
-        """The instance's Overleaf project: {id, name, root (its folder here), how ("set": the user named it; "auto":
-        its folder's)} -- None: none (or the user is not signed in, to find it by name). SignedOut, OverleafError."""
+    def overleaf_project(self, here: Here, folder: Optional[str] = None) -> Optional[dict]:
+        """The Overleaf project of `folder` (the one the panel shows; none said: the instance's), else of the instance's
+        folder: {id, name, root (its folder here), how ("set": the user named it for the instance's folder; "auto":
+        the folder is its Dropbox copy)} -- None: none (or the user is not signed in, to find it by name). SignedOut,
+        OverleafError."""
         instance = here.instance
         got = here.events.read(["latex.overleaf"], limit=200)
         named = next((e["payload"] for e in reversed(got) if isinstance(e.get("payload"), dict)), None)
-        if named and named.get("project"):
-            return {"id": named["project"], "name": named.get("name") or named["project"],
-                    "root": named.get("root") or instance.folder, "how": "set"}
-        top = O.project_root(instance.folder or "")
-        if top is None or self.overleaf.kept() is None:
-            return None
-        found = self.overleaf.find(top[1])
-        return {"id": found["id"], "name": found["name"], "root": top[0], "how": "auto"} if found else None
+        for at in dict.fromkeys(x for x in (folder, instance.folder) if x):
+            if named and named.get("project") and _under(at, named.get("root") or instance.folder or ""):
+                return {"id": named["project"], "name": named.get("name") or named["project"],
+                        "root": named.get("root") or instance.folder, "how": "set"}
+            top = O.project_root(at)
+            if top is None or self.overleaf.kept() is None:
+                continue
+            found = self.overleaf.find(top[1])
+            if found:
+                return {"id": found["id"], "name": found["name"], "root": top[0], "how": "auto"}
+        return None
 
-    def overleaf_view(self, here: Here) -> dict:
-        """The user's sign-in, the instance's project, and the Overleaf project its folder is synced with (by name)."""
+    def overleaf_view(self, here: Here, folder: Optional[str] = None) -> dict:
+        """The user's sign-in, the project of the folder the panel shows (overleaf_project), and the Overleaf project
+        that folder is synced with (by name)."""
         got = self.overleaf.view()
         try:
-            got["project"] = self.overleaf_project(here)
+            got["project"] = self.overleaf_project(here, folder)
         except O.SignedOut as exc:
             got.update(project=None, signed_out=str(exc))
         except O.OverleafError as exc:
             got.update(project=None, error=str(exc))
-        top = O.project_root(here.instance.folder or "")
+        top = O.project_root(folder or here.instance.folder or "")
         got["synced"] = top[1] if top else None          # the folder is Overleaf's Dropbox copy of a project so named
+        return got
+
+    def overleaf_projects(self, here: Here) -> dict:
+        """The user's Overleaf projects, and where each is on this machine: {projects: [{...Account.listing's, url,
+        folder: {path, how ("dropbox": Overleaf's Dropbox sync keeps it there; "linked": a LaTeX editor of the
+        gatherer has its folder linked to it), main (its main.tex, if it has one at its top)} -- None, not here}],
+        dropbox (the folder the Dropbox sync keeps them in here; None: not set up here), at (when the list was read),
+        stale (the list remembered from then: Overleaf can't be asked now), signed_out? | error? (why)}."""
+        got: Dict[str, Any] = {"dropbox": O.dropbox_home(), "stale": False}
+        try:
+            projects, got["at"] = self.overleaf.listing(), time.time()
+        except (O.SignedOut, O.OverleafError) as exc:
+            got["at"], projects = self.overleaf.remembered()
+            got["stale"] = True
+            got["signed_out" if isinstance(exc, O.SignedOut) else "error"] = str(exc)
+        linked: Dict[str, str] = {}
+        for i in self.mine(here.instance.gatherer) or [here.instance]:
+            try:
+                said = self.galaxia.at(i).events.read(["latex.overleaf"], limit=200)
+            except GalaxiaError:
+                continue
+            named = next((e["payload"] for e in reversed(said) if isinstance(e.get("payload"), dict)), None)
+            if named and named.get("project") and (named.get("root") or i.folder):
+                linked.setdefault(named["project"], named.get("root") or i.folder)
+        boxed = O.local_folders(projects, got["dropbox"])
+        out = []
+        for p in projects:
+            path, how = (boxed[p["id"]], "dropbox") if p["id"] in boxed else (linked.get(p["id"]), "linked")
+            folder = None
+            if path and os.path.isdir(path):
+                main = os.path.join(path, "main.tex")
+                folder = {"path": path, "how": how, "main": main if os.path.isfile(main) else None}
+            out.append({**p, "url": f"{O.SITE}/project/{p['id']}", "folder": folder})
+        got["projects"] = out
         return got
 
     def projects_or_none(self) -> list:
@@ -427,10 +487,11 @@ class Latex:
             return []
 
     def overleaf_files(self, here: Here, query: Dict[str, str]) -> dict:
-        """Who changed which of the project's files on Overleaf since `since` (seconds): overleaf.who_changed's."""
+        """Who changed which of the project's files on Overleaf since `since` (seconds): overleaf.who_changed's -- the
+        project of the folder the panel shows (`root`)."""
         try:
             since = float(query.get("since") or 0)
-            project = self.overleaf_project(here)
+            project = self.overleaf_project(here, query.get("root") or None)
             if project is None:
                 return {"files": {}, "people": [], "project": None}
             me = (self.overleaf.kept() or {}).get("user_id", "")
@@ -447,7 +508,7 @@ class Latex:
         path, root = query.get("path", ""), query.get("root", "") or here.instance.folder or "/"
         try:
             since = float(query.get("since") or 0)
-            project = self.overleaf_project(here)
+            project = self.overleaf_project(here, root)
             if project is None:
                 return {"lines": [], "people": [], "project": None}
             real = os.path.realpath(path)

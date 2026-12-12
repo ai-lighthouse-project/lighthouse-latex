@@ -11,18 +11,28 @@
 // project, the file or the folder -- opened, its lines selected. The header's "Overleaf" button, pressed: its menu --
 // sign in (or again, once it lapsed), sign out, the project (the folder's own, or one linked by its link). Who changed
 // which file, and the open file's lines, are asked for every OL_EVERY ms while a project is known, and at once when the
-// Changes window is picked again.
+// Changes window is picked again. The project is that of the folder the tree shows (ed.root: the backend told it as
+// `root`), else the instance's folder's -- asked again as the tree moves to another folder.
+//
+// The menu also lists the reader's Overleaf projects (overleaf/projects: when each was edited last and by whom, where
+// Overleaf's projects page says it; the list remembered for when Overleaf can't be asked), each with where it is on this
+// machine -- its Dropbox copy, or a folder linked to it -- and Open: the tree moved to its folder, its main.tex opened.
+// One not here is said so, with how to have it here: Overleaf's own Dropbox sync. Nothing here syncs.
 import { ago, el, galaxia, get, HUE_MAIN, paneNote, post } from "/api/fileedit/page.js";
-import { ed, edHead, edKeep, edRel, edShowFile, edUnder } from "/api/fileedit/editor.js";
+import { ed, edGo, edHead, edKeep, edRel, edShowFile, edShowFolder, edUnder } from "/api/fileedit/editor.js";
 import { edTree } from "/api/fileedit/editor-tree.js";
 import { edSince, edWindowSaid } from "/api/fileedit/recent.js";
 
 const OL_EVERY = 5000;           // ms between asks for the file open's lines, while it is open
 const OL_SIGNING_EVERY = 1500;   // ms between looks at the sign-in, while its window is open
+const OL_LIST_MAX = 60;          // the most projects the menu lists at once (the rest: found by typing)
+const OL_SETTINGS = "https://www.overleaf.com/user/settings";   // where Overleaf's Dropbox sync is turned on
 
 ed.ol = { view: null, lines: [], people: [], path: "", err: "", pop: null, timer: 0,
   files: {}, everyone: [], filesSig: "", goto: null,      // who changed which file (overleaf/files); a latest change to go to
-  asked: 0, askedFiles: 0 };                             // the latest ask of each: an earlier one's answer, come late, dropped
+  asked: 0, askedFiles: 0,                              // the latest ask of each: an earlier one's answer, come late, dropped
+  root: null,                                           // the folder the project was asked for (the tree's, then)
+  list: null, listing: false };                         // the reader's projects (overleaf/projects), and whether asked now
 
 const hues = Object.values(HUE_MAIN);
 // A person's colour: always the same one for them.
@@ -37,11 +47,14 @@ const olNames = (who) => who.map((p) => p.name).join(" and ");
 // What the backend says of the sign-in and the project (GET overleaf): asked as the panel starts, after each change from
 // the menu, and while a sign-in's window is open.
 async function olLoad() {
-  try { ed.ol.view = await get("overleaf"); ed.ol.err = ""; }
+  const root = ed.ol.root = ed.root || "";
+  try { ed.ol.view = await get("overleaf", { root }); ed.ol.err = ""; }
   catch (e) { ed.ol.err = e.message; }
   const v = ed.ol.view;
   clearTimeout(ed.ol.signing);
   if (v && v.signing && v.signing.state === "open") ed.ol.signing = setTimeout(olLoad, OL_SIGNING_EVERY);
+  const who = v && v.signed_in ? v.signed_in.user_id : "";
+  if (who !== ed.ol.listedFor) { ed.ol.listedFor = who; ed.ol.list = null; if (ed.ol.pop) olList(); }   // signed in or out
   edHead(); olDrawPop(); olAsk(true); olFiles();
 }
 
@@ -51,7 +64,7 @@ async function olFiles() {
   const v = ed.ol.view, turn = ++ed.ol.askedFiles;
   let got = { files: {}, people: [] };
   if (v && v.project) {
-    try { got = await get("overleaf/files", { since: String(edSince()) }); }
+    try { got = await get("overleaf/files", { since: String(edSince()), root: ed.root || "" }); }
     catch (e) { ed.ol.err = e.message; return; }
   }
   if (turn !== ed.ol.askedFiles) return;
@@ -277,7 +290,8 @@ function olButton(x) {
 function olOpenPop(anchor) {
   if (ed.ol.pop) return olClosePop();
   const box = el("div", { class: "ed-sendpop ed-olpop", role: "dialog", "aria-label": "Overleaf" });
-  ed.ol.pop = { box, anchor, off: null, linking: false };
+  ed.ol.pop = { box, anchor, off: null, linking: false, top: el("div", { class: "ed-ol-top" }), list: olListPart() };
+  box.append(ed.ol.pop.top, ed.ol.pop.list.box);
   const outside = (ev) => { if (!box.contains(ev.target) && !anchor.contains(ev.target)) olClosePop(); };
   const esc = (ev) => { if (ev.key === "Escape") olClosePop(); };
   document.addEventListener("pointerdown", outside, true);
@@ -285,6 +299,7 @@ function olOpenPop(anchor) {
   ed.ol.pop.off = () => { document.removeEventListener("pointerdown", outside, true); document.removeEventListener("keydown", esc, true); };
   document.body.append(box);
   olDrawPop();
+  olList();
 }
 // The menu drawn again as what it says changed -- not while a project's link is typed in it.
 function olRedrawPop() { if (ed.ol.pop && !ed.ol.pop.linking) olDrawPop(); }
@@ -350,11 +365,80 @@ function olDrawPop() {
     }
   }
   if (ed.ol.err) rows.push(el("div", { class: "ed-ol-err", text: ed.ol.err }));
-  p.box.replaceChildren(el("div", { class: "ed-send-hd", text: "Overleaf" }), ...rows);
-  const r = p.anchor.getBoundingClientRect(), w = Math.min(360, window.innerWidth - 16);
+  p.top.replaceChildren(el("div", { class: "ed-send-hd", text: "Overleaf" }), ...rows);
+  olDrawList();
+  const r = p.anchor.getBoundingClientRect(), w = Math.min(p.list.box.hidden ? 360 : 400, window.innerWidth - 16);
   p.box.style.width = `${w}px`;
   p.box.style.left = `${Math.round(Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8)))}px`;
   p.box.style.top = `${Math.round(r.bottom + 6)}px`;
+}
+
+// ---- the reader's Overleaf projects, in the menu (overleaf/projects): asked as it opens, and after a sign-in
+async function olList() {
+  if (ed.ol.listing) return;
+  ed.ol.listing = true; olDrawList();
+  try { ed.ol.list = await get("overleaf/projects"); }
+  catch (e) { ed.ol.list = { projects: [], error: e.message }; }
+  ed.ol.listing = false;
+  olDrawList();
+}
+// Its part of the menu, made once each time the menu opens: what is typed in its box kept as the rest is drawn again.
+function olListPart() {
+  const filter = el("input", { type: "search", class: "ed-ol-url ed-ol-find", placeholder: "Find a project",
+    "aria-label": "Find one of your Overleaf projects", autocomplete: "off", spellcheck: "false" });
+  filter.addEventListener("input", () => olDrawList());
+  const count = el("span", { class: "n" }), rows = el("div", { class: "ed-ol-plist", role: "list" });
+  const note = el("div", { class: "ed-ol-say quiet ed-ol-pnote" });
+  const box = el("div", { class: "ed-ol-projects", hidden: true },
+    el("div", { class: "ed-ol-phd" }, el("b", { text: "Your projects" }), count, filter), rows, note);
+  return { box, filter, count, rows, note };
+}
+function olDrawList() {
+  const p = ed.ol.pop, got = ed.ol.list, v = ed.ol.view;
+  if (!p || !p.list) return;
+  const L = p.list, all = (got && got.projects) || [];
+  L.box.hidden = !all.length && !(v && v.signed_in);
+  if (L.box.hidden) return;
+  const q = L.filter.value.trim().toLowerCase();
+  const shown = q ? all.filter((x) => x.name.toLowerCase().includes(q)) : all;
+  L.count.textContent = all.length ? String(all.length) : "";
+  const here = v && v.project ? v.project.id : "";
+  L.rows.replaceChildren(...shown.slice(0, OL_LIST_MAX).map((x) => olProjectRow(x, x.id === here)),
+    !all.length ? el("div", { class: "ed-ol-say quiet", text: ed.ol.listing ? "Reading your projects…" : got && got.error ? got.error : "No projects." })
+      : !shown.length ? el("div", { class: "ed-ol-say quiet", text: `None of your projects is called “${L.filter.value.trim()}”.` })
+        : shown.length > OL_LIST_MAX ? el("div", { class: "ed-ol-say quiet", text: `And ${shown.length - OL_LIST_MAX} more: type to find one.` }) : null);
+  const notes = [];
+  if (got && got.stale && all.length)
+    notes.push(el("div", { text: `As of ${olWhen(got.at)}: Overleaf can't be asked now${got.signed_out ? ". Sign in again to bring it up to date." : "."}` }));
+  const away = all.filter((x) => !x.folder).length;
+  if (all.length && (away || !got.dropbox)) {
+    const how = el("a", { href: OL_SETTINGS, target: "_blank", rel: "noopener noreferrer", text: "your Overleaf account settings" });
+    notes.push(el("div", {}, got.dropbox
+      ? `${away} of them ${away === 1 ? "isn't" : "aren't"} on this machine. To edit one here and keep it in sync with Overleaf, use Overleaf's Dropbox sync, in `
+      : "Overleaf's Dropbox sync isn't set up on this machine. To edit your projects here and keep them in sync with Overleaf, turn it on in ",
+    how, "."));
+  }
+  L.note.replaceChildren(...notes);
+  L.note.hidden = !notes.length;
+}
+// A project: its name, when it was edited last and by whom (where Overleaf said), where it is here; Open, if it is.
+function olProjectRow(x, here) {
+  const f = x.folder;
+  const said = [x.updated ? `edited ${ago(x.updated)}${x.by ? ` by ${x.by.name}` : ""}` : "",
+    f ? (f.how === "dropbox" ? "in your Dropbox" : "a linked folder") : "not on this machine"].filter(Boolean).join(" · ");
+  return el("div", { class: `ed-ol-proj${here ? " here" : ""}${f ? "" : " away"}`, role: "listitem", title: f ? f.path : "" },
+    el("div", { class: "nm" }, el("span", { class: "t", text: x.name }), el("span", { class: "q", text: said })),
+    f ? el("button", { type: "button", "aria-label": `Open ${x.name}`, onclick: () => olOpenProject(x) }, here ? "Shown" : "Open")
+      : el("a", { href: x.url, target: "_blank", rel: "noopener noreferrer", class: "q", title: "Open it on Overleaf", text: "Overleaf ↗" }));
+}
+// A project opened: the tree moved to its folder, its main.tex (if it has one) opened -- and its project asked for.
+async function olOpenProject(x) {
+  const f = x.folder;
+  olClosePop();
+  edGo(f.path);
+  if (f.main) await edShowFile(f.main);
+  else edShowFolder(f.path);
+  olLoad();
 }
 
 // Its parts, for latex.js to give to edAdd; started once the panel is (olStart).
@@ -365,5 +449,8 @@ export function olStart() {
   if (!galaxia) return;
   olLoad();
   clearInterval(ed.ol.timer);
-  ed.ol.timer = setInterval(() => { olAsk(); if (!document.hidden) olFiles(); }, OL_EVERY);
+  ed.ol.timer = setInterval(() => {
+    if ((ed.root || "") !== ed.ol.root) { olLoad(); return; }     // the tree moved: its folder's project asked for
+    olAsk(); if (!document.hidden) olFiles();
+  }, OL_EVERY);
 }

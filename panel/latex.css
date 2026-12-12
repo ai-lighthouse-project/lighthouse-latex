@@ -53,3 +53,23 @@ button.ed-ol-who:hover, button.ed-ol-who:focus-visible { box-shadow: 0 0 0 2px v
 .ed-ol-card .q { color: var(--muted); overflow-wrap: anywhere; }
 .ed-ol-card .go { color: var(--muted); font-size: 11px; margin-top: 2px; }
 .ed-ol-chip { cursor: default; }
+/* the reader's Overleaf projects, in the Overleaf menu (overleaf.js's olDrawList): a box to find one, and each project a row --
+   its name, when it was edited last and where it is here, and Open; one not on this machine dimmed */
+.ed-olpop .ed-ol-projects { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding-top: 8px;
+  border-top: 1px solid var(--ring); }
+.ed-olpop .ed-ol-projects[hidden], .ed-olpop .ed-ol-pnote[hidden] { display: none; }
+.ed-olpop .ed-ol-phd { display: flex; align-items: center; gap: 6px; }
+.ed-olpop .ed-ol-phd .n { color: var(--muted); font-size: 11px; }
+.ed-olpop .ed-ol-find { flex: 1; margin-left: auto; max-width: 180px; }
+.ed-olpop .ed-ol-plist { display: flex; flex-direction: column; max-height: min(300px, 45vh); overflow-y: auto;
+  margin: 0 -4px; }
+.ed-olpop .ed-ol-proj { display: flex; align-items: center; gap: 8px; padding: 4px; border-radius: 5px; }
+.ed-olpop .ed-ol-proj:hover { background: var(--wash); }
+.ed-olpop .ed-ol-proj.here { box-shadow: inset 2px 0 0 var(--axis); }
+.ed-olpop .ed-ol-proj .nm { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ed-olpop .ed-ol-proj .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.ed-olpop .ed-ol-proj .q { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-olpop .ed-ol-proj.away .t { color: var(--muted); }
+.ed-olpop .ed-ol-proj > button, .ed-olpop .ed-ol-proj > a { flex: none; }
+.ed-olpop .ed-ol-pnote { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; }
+.ed-olpop .ed-ol-pnote a { color: inherit; text-decoration: underline; }
