@@ -7,8 +7,10 @@ Dropbox/Apps/Overleaf/<project>), and so changes on disk with no actor's name on
                    password, Google, their institution); `get` a page of the site as them, SignedOut when it lapsed
     project_root   the folder of a Dropbox-synced project a path is in, and the project's name
     listing        the user's projects, the latest edited first, with when and by whom where their projects page says
-                   it -- remembered in the app's data folder, for when Overleaf can't be asked -- and where each is on
-                   this machine (local_folders: the folder Overleaf's Dropbox sync keeps it in, found by its name)
+                   it -- remembered in the app's data folder for the account they are of, for when Overleaf can't be
+                   asked; a read begun under one sign-in kept only while it is still the one -- and where each is on
+                   this machine (local_folders: the folder Overleaf's Dropbox sync keeps it in, found by its name,
+                   unless another project has that name too)
     History        a project's history, read through the endpoints Overleaf's own History panel reads (not a
                    published API: they may change): its updates (versions close in time merged, with everyone who
                    made them), its changes (each version alone: who made it, and what it did to which file), a file's
@@ -92,6 +94,8 @@ class Account:
         self.signing: Optional[signin.SignIn] = None
         self._projects: Tuple[float, List[dict]] = (0.0, [])
         self._listing: Tuple[float, List[dict]] = (0.0, [])
+        self.gen = 0            # the sign-in's generation: one more at each sign-in and sign-out (_changed) -- what a
+                                # read begun under an earlier one found is neither kept nor given (_still)
 
     # -- the sign-in kept
 
@@ -114,12 +118,33 @@ class Account:
     def sign_out(self) -> None:
         """The sign-in forgotten here, and the projects remembered with it (Overleaf's session itself left as it is)."""
         with self.lock:
-            self._projects = self._listing = (0.0, [])
+            self._changed()
             for path in (self.path, self.listed):
                 try:
                     os.remove(path)
                 except FileNotFoundError:
                     pass
+
+    def _changed(self) -> None:
+        """Another sign-in (or none): what was kept of the last one's let go, and a read begun under it, as it ends,
+        not kept (_still). With the lock held."""
+        self.gen += 1
+        self._projects = self._listing = (0.0, [])
+
+    def _session(self) -> Tuple[int, dict]:
+        """(the sign-in's generation, the sign-in kept: {cookie, user_id, email, at}) -- a read made with the one, kept
+        only if it is still the one as it ends (_still). SignedOut: no one is signed in."""
+        with self.lock:
+            gen, kept = self.gen, self.kept()
+        if kept is None:
+            raise SignedOut("not signed in to Overleaf")
+        return gen, kept
+
+    def _still(self, gen: int) -> None:
+        """SignedOut, if the sign-in a read began under is no longer the one (signed out, or in again, since). With the
+        lock held: what the read found is kept, or not, before another sign-in can begin."""
+        if self.gen != gen:
+            raise SignedOut("the Overleaf sign-in changed while reading")
 
     # -- signing in
 
@@ -146,8 +171,13 @@ class Account:
             return None                             # a visitor's session: not signed in yet
         got = {"cookie": value, **who, "at": time.time()}
         with self.lock:
+            self._changed()
             self._keep(got)
-            self._projects = self._listing = (0.0, [])
+            if self._remembered_of() not in (None, who["user_id"]):       # another account's projects: let go
+                try:
+                    os.remove(self.listed)
+                except FileNotFoundError:
+                    pass
         return who
 
     def cancel(self) -> None:
@@ -186,8 +216,8 @@ class Account:
         except (urllib.error.URLError, OSError) as exc:
             raise OverleafError(f"Overleaf could not be reached: {getattr(exc, 'reason', exc)}") from None
 
-    def json(self, path: str):
-        kind, body = self.get(path)
+    def json(self, path: str, cookie: Optional[str] = None):
+        kind, body = self.get(path, cookie=cookie)
         if "json" not in kind:
             raise SignedOut("Overleaf did not answer as for a signed-in user")
         return json.loads(body)
@@ -206,26 +236,39 @@ class Account:
                 "email": found["ol-usersEmail"].group(1) if found["ol-usersEmail"] else ""}
 
     def projects(self) -> List[dict]:
-        """The user's projects: [{id, name}] (kept PROJECTS_FRESH seconds)."""
-        at, got = self._projects
+        """The user's projects: [{id, name, access}] (kept PROJECTS_FRESH seconds)."""
+        return self._projects_of(*self._session())
+
+    def _projects_of(self, gen: int, kept: dict) -> List[dict]:
+        """projects', read as the sign-in `kept` (of generation `gen`): SignedOut if it is no longer the one."""
+        with self.lock:
+            self._still(gen)
+            at, got = self._projects
         if time.time() - at < PROJECTS_FRESH and got:
             return got
         got = [{"id": p.get("_id") or p.get("id"), "name": p.get("name") or "", "access": p.get("accessLevel") or ""}
-               for p in self.json("/user/projects").get("projects", [])]
-        self._projects = (time.time(), got)
+               for p in self.json("/user/projects", kept["cookie"]).get("projects", [])]
+        with self.lock:
+            self._still(gen)
+            self._projects = (time.time(), got)
         return got
 
-    def listing(self) -> List[dict]:
-        """The user's projects, the latest edited first: [{id, name, access, updated (seconds; 0: not said), by (who
-        edited it last, as person; None: not said)}] -- all of them by name (/user/projects: neither archived nor
-        trashed), and the latest edited, those their projects page lists itself (recent_projects), with when and by
-        whom. Kept LISTING_FRESH seconds, and remembered (remembered) as each is read."""
-        at, got = self._listing
+    def listing(self) -> Tuple[str, List[dict]]:
+        """(the account's user id, its projects, the latest edited first: [{id, name, access, updated (seconds; 0: not
+        said), by (who edited it last, as person; None: not said)}]) -- all of them by name (/user/projects: neither
+        archived nor trashed), and the latest edited, those their projects page lists itself (recent_projects), with
+        when and by whom. Read as the sign-in kept as it begins, and kept (LISTING_FRESH seconds) and remembered
+        (remembered) only if it is still the one as it ends: SignedOut if not."""
+        gen, kept = self._session()
+        me = str(kept.get("user_id") or "")
+        with self.lock:
+            self._still(gen)
+            at, got = self._listing
         if time.time() - at < LISTING_FRESH and got:
-            return got
-        listed = {p["id"]: {**p, "updated": 0.0, "by": None} for p in self.projects()}
+            return me, got
+        listed = {p["id"]: {**p, "updated": 0.0, "by": None} for p in self._projects_of(gen, kept)}
         try:
-            _, page = self.get("/project", "text/html")
+            _, page = self.get("/project", "text/html", cookie=kept["cookie"])
             for p in recent_projects(page.decode("utf-8", "replace")):
                 if p["id"] in listed:
                     listed[p["id"]].update(updated=p["updated"], by=p["by"])
@@ -234,20 +277,33 @@ class Account:
         got = sorted(listed.values(), key=lambda p: (-p["updated"], p["name"].lower()))
         now = time.time()
         with self.lock:
+            self._still(gen)
             self._listing = (now, got)
-            self._keep({"at": now, "user_id": (self.kept() or {}).get("user_id", ""), "projects": got}, self.listed)
-        return got
+            self._keep({"at": now, "user_id": me, "projects": got}, self.listed)
+        return me, got
 
-    def remembered(self) -> Tuple[float, List[dict]]:
-        """The projects last listed, and when (seconds): (0, []) none."""
+    def _remembered(self) -> Optional[dict]:
         try:
             with open(self.listed) as fh:
                 got = json.load(fh)
         except (OSError, ValueError):
-            return 0.0, []
-        if not isinstance(got, dict) or not isinstance(got.get("projects"), list):
-            return 0.0, []
-        return float(got.get("at") or 0), [p for p in got["projects"] if isinstance(p, dict) and p.get("id")]
+            return None
+        return got if isinstance(got, dict) and isinstance(got.get("projects"), list) else None
+
+    def _remembered_of(self) -> Optional[str]:
+        """Whose projects are remembered: their user id (None: none are)."""
+        got = self._remembered()
+        return str(got.get("user_id") or "") if got is not None else None
+
+    def remembered(self) -> Tuple[str, float, List[dict]]:
+        """(the account's user id, when (seconds), its projects as last listed) -- of the account whose sign-in is kept
+        (lapsed or not): another's, or none signed in, ("", 0, [])."""
+        with self.lock:
+            kept, got = self.kept(), self._remembered()
+        me = str((kept or {}).get("user_id") or "")
+        if not me or got is None or str(got.get("user_id") or "") != me:
+            return "", 0.0, []
+        return me, float(got.get("at") or 0), [p for p in got["projects"] if isinstance(p, dict) and p.get("id")]
 
     def find(self, name: str) -> Optional[dict]:
         """The user's project called `name` (as its Dropbox folder is) -- one only, else None."""
@@ -298,8 +354,9 @@ def dropbox_home() -> Optional[str]:
 
 def local_folders(projects: List[dict], home: Optional[str]) -> Dict[str, str]:
     """Each project's folder in `home` (dropbox_home's), by its name -- the same, or else the same but for case, if
-    only one is: {project id: its folder}. Only the folders' names are read (a file's contents, Dropbox may keep online
-    only, downloading it as it is read)."""
+    only one is: {project id: its folder} -- none for a folder two projects would have (two of the same name, or the
+    same but for case: which one it is can't be told). Only the folders' names are read (a file's contents, Dropbox
+    may keep online only, downloading it as it is read)."""
     if not home:
         return {}
     try:
@@ -309,15 +366,15 @@ def local_folders(projects: List[dict], home: Optional[str]) -> Dict[str, str]:
     exact, lower = set(names), {}
     for n in names:
         lower.setdefault(n.lower(), []).append(n)
-    got = {}
+    claims: Dict[str, List[str]] = {}
     for p in projects:
         name = p.get("name") or ""
         same = name if name in exact else (lower.get(name.lower()) or [None, None])
         if isinstance(same, list):
             same = same[0] if len(same) == 1 else None
         if same:
-            got[p["id"]] = os.path.join(home, same)
-    return got
+            claims.setdefault(same, []).append(p["id"])
+    return {ids[0]: os.path.join(home, name) for name, ids in claims.items() if len(set(ids)) == 1}
 
 
 class History:

@@ -7,7 +7,7 @@
 // open -- with none open, the project -- as Overleaf's history has it, whether or not their change is in the file here.
 // It also lists the reader's Overleaf projects (overleaf/projects), each with where it is here: one opened from it (the
 // tree moved to its folder, its main.tex open, and the project asked for that folder), one not here pointing to
-// Overleaf's own Dropbox sync.
+// Overleaf's own Dropbox sync. A list come late, once its account is signed out, is not shown.
 import fs from "node:fs";
 import path from "node:path";
 import type { Route } from "@playwright/test";
@@ -159,6 +159,7 @@ test("its Overleaf menu lists the reader's projects, each where it is here: one 
   await page.route((u) => u.pathname === "/api/overleaf/projects", (route: Route) =>
     route.fulfill({
       json: {
+        user_id: "me",
         dropbox: "/Users/me/Dropbox/Apps/Overleaf",
         stale: false,
         at: NOW,
@@ -207,6 +208,78 @@ test("its Overleaf menu lists the reader's projects, each where it is here: one 
   await button.click();
   await expect(menu).toContainText("Project: Thesis (this folder is its Dropbox copy)");
   await expect(rows.nth(0).getByRole("button")).toHaveText("Shown");
+  await button.click();
+  await endEditor(page, request, sid, src);
+});
+
+test("a projects list come late, once its account is signed out, is dropped: no account's projects shown after it", async ({
+  page,
+  request,
+}) => {
+  const { repo } = project();
+  fs.writeFileSync(path.join(repo, "paper.tex"), "\\documentclass{article}\n\\begin{document}\nHello.\n\\end{document}\n");
+  let signedIn = true;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let late = false;
+  await page.route(
+    (u) => u.pathname === "/api/overleaf",
+    (route: Route) =>
+      route.fulfill({
+        json: signedIn
+          ? { signed_in: { email: "a@example.com", user_id: "a" }, project: null, synced: null }
+          : { signed_in: null, project: null, synced: null },
+      }),
+  );
+  await page.route(
+    (u) => u.pathname === "/api/overleaf/signout",
+    (route: Route) => {
+      signedIn = false;
+      return route.fulfill({ json: { signed_in: null, signing: null } });
+    },
+  );
+  await page.route((u) => u.pathname === "/api/overleaf/files", (route: Route) => route.fulfill({ json: { files: {}, people: [] } }));
+  await page.route((u) => u.pathname === "/api/overleaf/changes", (route: Route) =>
+    route.fulfill({ json: { lines: [], people: [] } }),
+  );
+  await page.route(
+    (u) => u.pathname === "/api/overleaf/projects",
+    async (route: Route) => {
+      if (!signedIn) return route.fulfill({ json: { user_id: "", dropbox: null, stale: true, at: 0, projects: [], signed_out: "not signed in" } });
+      await held; // account a's list, held until a has signed out
+      await route.fulfill({
+        json: {
+          user_id: "a",
+          dropbox: null,
+          stale: false,
+          at: NOW,
+          projects: [{ id: "pa", name: "Account A's paper", access: "owner", updated: 0, by: null,
+            url: "https://www.overleaf.com/project/pa", folder: null }],
+        },
+      });
+      late = true;
+    },
+  );
+  const { sid, src } = await startEditor(page, repo);
+  const panel = editorPanel(page);
+  const button = panel.locator(".ed-head .ed-ol-btn");
+  const menu = panel.locator(".ed-olpop");
+
+  await button.click();
+  await expect(menu).toContainText("Reading your projects…");
+  await menu.getByRole("button", { name: "Sign out" }).click();
+  await expect(menu).toContainText("Sign in to Overleaf to see who changed");
+  release();
+  await expect.poll(() => late).toBe(true);
+  await page.waitForTimeout(500); // its answer, handed to the panel, has had its turn
+  await expect(menu).not.toContainText("Account A's paper");
+  await expect(menu.locator(".ed-ol-projects")).toBeHidden();
+  await button.click();
+  await button.click(); // the menu opened again: still none of them
+  await expect(menu).toContainText("Sign in to Overleaf to see who changed");
+  await expect(menu).not.toContainText("Account A's paper");
   await button.click();
   await endEditor(page, request, sid, src);
 });

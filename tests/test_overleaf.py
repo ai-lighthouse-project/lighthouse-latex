@@ -9,6 +9,8 @@ import html
 import http.server
 import json
 import os
+import re
+import shutil
 import tempfile
 import threading
 import time
@@ -21,6 +23,7 @@ from latexhome import faked, project
 from galaxia_latex import overleaf as O
 
 ME, CO = "a" * 24, "b" * 24
+B = "e" * 24                    # another account, signed in here after the user's
 NOW = time.time()
 
 
@@ -135,12 +138,18 @@ class _Overleaf(http.server.BaseHTTPRequestHandler):
     recent = None                                    # the projects page's own list (ol-prefetchedProjectsBlob); None: none
     page = 2000
     asked = []
+    sessions = {"good": ME, "good2": B}              # each session's account
+    lists = {}                                       # each account's projects (/user/projects)
+    hold = None                                      # a threading.Event: /user/projects waits for it -- a read held
+    holding = None                                   # a threading.Event: set as a held read comes
 
     def do_GET(self):                                # noqa: N802
         url = urllib.parse.urlparse(self.path)
         q = dict(urllib.parse.parse_qsl(url.query))
         _Overleaf.asked.append(url.path)
-        if "overleaf_session2=good" not in (self.headers.get("Cookie") or ""):
+        session = re.search(r"overleaf_session2=([^;]*)", self.headers.get("Cookie") or "")
+        who = _Overleaf.sessions.get(session.group(1) if session else "")
+        if who is None:
             if url.path == "/project":               # a visitor: sent to sign in
                 self.send_response(302)
                 self.send_header("Location", "/login")
@@ -150,12 +159,16 @@ class _Overleaf(http.server.BaseHTTPRequestHandler):
         if url.path == "/login":
             return self.reply(200, "<html>sign in</html>", "text/html")
         if url.path == "/project":
-            blob = "" if _Overleaf.recent is None else \
+            blob = "" if _Overleaf.recent is None or who != ME else \
                 f'<meta name="ol-prefetchedProjectsBlob" data-type="json" content="{html.escape(json.dumps(_Overleaf.recent))}">'
-            return self.reply(200, f'<meta name="ol-user_id" content="{ME}"><meta name="ol-usersEmail" content="me@x.edu">'
+            email = "me@x.edu" if who == ME else f"{who[:3]}@x.edu"
+            return self.reply(200, f'<meta name="ol-user_id" content="{who}"><meta name="ol-usersEmail" content="{email}">'
                                    + blob, "text/html")
         if url.path == "/user/projects":
-            return self.reply(200, {"projects": [{"_id": "c" * 24, "name": "paper"}, {"_id": "d" * 24, "name": "other"}]})
+            if _Overleaf.hold is not None:
+                _Overleaf.holding.set()
+                _Overleaf.hold.wait(10)
+            return self.reply(200, {"projects": _Overleaf.lists.get(who, [])})
         if url.path.endswith("/updates"):
             return self.reply(200, {"updates": _Overleaf.updates})
         if url.path.endswith("/diff"):
@@ -203,6 +216,10 @@ class SiteBase:
                              change(CO, NOW - 61, edit("sec/a.tex")), change(CO, NOW - 60, edit("sec/a.tex"))])
         _Overleaf.page = 2000
         _Overleaf.recent = None
+        _Overleaf.lists = {ME: [{"_id": "c" * 24, "name": "paper"}, {"_id": "d" * 24, "name": "other"}],
+                           B: [{"_id": "f" * 24, "name": "B's thesis"}]}
+        _Overleaf.hold = None
+        _Overleaf.holding = threading.Event()
 
 
 class AccountTest(SiteBase, unittest.TestCase):
@@ -241,6 +258,83 @@ class AccountTest(SiteBase, unittest.TestCase):
         O.changes(h, "c" * 24, root, os.path.join(root, "sec", "a.tex"), "one\ntwo\nthree\n", ME, NOW - 3600)
         self.assertEqual(len(_Overleaf.asked), n)    # kept a few seconds: not asked again
         self.assertEqual(O.changes(h, "c" * 24, root, os.path.join(root, "b.tex"), "x\n", ME, NOW - 3600)["lines"], [])
+
+
+def session(value):
+    return [{"name": "overleaf_session2", "value": value}]
+
+
+def names(projects):
+    return [p["name"] for p in projects]
+
+
+class AccountsTest(SiteBase, unittest.TestCase):
+    """The user's projects are their account's alone: remembered for it, for when Overleaf can't be asked, never shown
+    to another account signed in here after it, and a read begun under one sign-in neither kept nor given once it is
+    no longer the one -- stand-in accounts only."""
+
+    def setUp(self):
+        self.site()
+
+    def account(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        return O.Account(folder)
+
+    def test_a_list_is_its_account_s_and_remembered_for_it_alone(self):
+        acc = self.account()
+        acc._signed_in(session("good"))
+        self.assertEqual((lambda me, ps: (me, names(ps)))(*acc.listing()), (ME, ["other", "paper"]))
+        self.assertEqual(os.stat(acc.listed).st_mode & 0o777, 0o600)
+        self.assertEqual(acc.remembered()[0], ME)
+        acc._signed_in(session("good2"))                  # another account, with no sign-out between
+        self.assertEqual(acc.remembered(), ("", 0.0, []))
+        self.assertFalse(os.path.exists(acc.listed))      # the first account's let go
+        self.assertEqual((lambda me, ps: (me, names(ps)))(*acc.listing()), (B, ["B's thesis"]))
+        # its sign-in lapses: its own list, as remembered, and no other's
+        acc._keep({**acc.kept(), "cookie": "lapsed"})
+        acc._listing = acc._projects = (0.0, [])
+        with self.assertRaises(O.SignedOut):
+            acc.listing()
+        me, at, ps = acc.remembered()
+        self.assertEqual((me, names(ps)), (B, ["B's thesis"]))
+        self.assertGreater(at, 0)
+        acc._keep({"at": 1.0, "user_id": ME, "projects": [{"id": "c" * 24, "name": "paper"}]}, acc.listed)   # left of A
+        self.assertEqual(acc.remembered(), ("", 0.0, []))
+        acc.sign_out()
+        self.assertEqual(acc.remembered(), ("", 0.0, []))
+        self.assertFalse(os.path.exists(acc.listed))
+
+    def test_a_read_held_across_a_sign_out_or_another_sign_in_is_neither_kept_nor_given(self):
+        for then in ("signed out", "another signed in"):
+            with self.subTest(then=then):
+                acc = self.account()
+                acc._signed_in(session("good"))
+                _Overleaf.hold, _Overleaf.holding = threading.Event(), threading.Event()
+                got = {}
+
+                def read():
+                    try:
+                        got["list"] = acc.listing()
+                    except O.SignedOut as exc:
+                        got["refused"] = exc
+                t = threading.Thread(target=read)
+                t.start()
+                self.assertTrue(_Overleaf.holding.wait(5))           # the read under way, held at Overleaf
+                acc.sign_out() if then == "signed out" else acc._signed_in(session("good2"))
+                _Overleaf.hold.set()
+                t.join(10)
+                _Overleaf.hold = None
+                self.assertIn("refused", got)
+                self.assertNotIn("list", got)
+                self.assertEqual((acc._listing, acc._projects), ((0.0, []), (0.0, [])))
+                self.assertFalse(os.path.exists(acc.listed))
+                self.assertEqual(acc.remembered(), ("", 0.0, []))
+                if then == "another signed in":
+                    me, ps = acc.listing()
+                    self.assertEqual((me, names(ps)), (B, ["B's thesis"]))
+                    with open(acc.listed) as fh:
+                        self.assertNotIn("paper", fh.read())
 
 
 class WhoChangedTest(SiteBase, unittest.TestCase):
@@ -507,6 +601,34 @@ class RoutesTest(SiteBase, unittest.TestCase):
         self.assertEqual((got["project"]["name"], [l["line"] for l in got["lines"]]), ("paper", [2]))
         got = self.ok("overleaf/files", query={"root": shown, "since": str(NOW - 3600)})
         self.assertEqual(list(got["files"]), [path])
+
+
+    def test_a_folder_two_projects_could_have_is_neither_s_and_an_unambiguous_link_comes_first(self):
+        home = self.dropbox()                                      # "paper", with a main.tex
+        os.makedirs(os.path.join(home, "solo"))
+        c, g, h, dd = "c" * 24, "9" * 24, "8" * 24, "d" * 24
+        _Overleaf.lists[ME] = [{"_id": c, "name": "paper"}, {"_id": g, "name": "Paper"}, {"_id": h, "name": "solo"},
+                               {"_id": dd, "name": "other"}]
+        self.latex.overleaf._signed_in(session("good"))
+
+        def folders():
+            got = self.ok("overleaf/projects")
+            self.assertEqual(got["user_id"], ME)
+            return {p["id"]: p["folder"] and (p["folder"]["path"], p["folder"]["how"]) for p in got["projects"]}
+        # two named "paper" but for case: its folder neither's; "solo"'s, by its name
+        self.assertEqual(folders(), {c: None, g: None, h: (os.path.join(home, "solo"), "dropbox"), dd: None})
+
+        def link(folder, pid):
+            inst = self.fake.open(folder=folder)
+            r = self.fake.request(inst, "POST", "overleaf/link", {},
+                                  json.dumps({"url": f"https://www.overleaf.com/project/{pid}"}).encode())
+            self.assertEqual(r.status, 200, r.body)
+        link(os.path.join(home, "paper"), g)          # an editor on the "paper" folder says it is g's
+        link(os.path.join(home, "solo"), dd)          # and one on "solo" says it is "other"'s
+        self.assertEqual(folders(), {c: None, g: (os.path.join(home, "paper"), "linked"), h: None,
+                                     dd: (os.path.join(home, "solo"), "linked")})
+        link(self.repo, dd)                           # "other" linked to a second folder too: neither is told
+        self.assertEqual(folders()[dd], None)
 
 
 if __name__ == "__main__":

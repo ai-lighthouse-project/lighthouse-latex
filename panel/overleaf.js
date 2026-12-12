@@ -32,7 +32,8 @@ ed.ol = { view: null, lines: [], people: [], path: "", err: "", pop: null, timer
   files: {}, everyone: [], filesSig: "", goto: null,      // who changed which file (overleaf/files); a latest change to go to
   asked: 0, askedFiles: 0,                              // the latest ask of each: an earlier one's answer, come late, dropped
   root: null,                                           // the folder the project was asked for (the tree's, then)
-  list: null, listing: false };                         // the reader's projects (overleaf/projects), and whether asked now
+  list: null, listing: false,                           // the reader's projects (overleaf/projects), and whether asked now
+  listedFor: undefined, listTurn: 0 };                  // whose they are to be (the account signed in); the latest ask
 
 const hues = Object.values(HUE_MAIN);
 // A person's colour: always the same one for them.
@@ -53,8 +54,11 @@ async function olLoad() {
   const v = ed.ol.view;
   clearTimeout(ed.ol.signing);
   if (v && v.signing && v.signing.state === "open") ed.ol.signing = setTimeout(olLoad, OL_SIGNING_EVERY);
-  const who = v && v.signed_in ? v.signed_in.user_id : "";
-  if (who !== ed.ol.listedFor) { ed.ol.listedFor = who; ed.ol.list = null; if (ed.ol.pop) olList(); }   // signed in or out
+  const who = v && v.signed_in ? v.signed_in.user_id || "" : "";
+  if (who !== ed.ol.listedFor) {                        // signed in or out: the list let go, and an ask under way dropped
+    ed.ol.listedFor = who; ed.ol.listTurn++; ed.ol.list = null; ed.ol.listing = false;
+    if (ed.ol.pop) olList();
+  }
   edHead(); olDrawPop(); olAsk(true); olFiles();
 }
 
@@ -373,13 +377,18 @@ function olDrawPop() {
   p.box.style.top = `${Math.round(r.bottom + 6)}px`;
 }
 
-// ---- the reader's Overleaf projects, in the menu (overleaf/projects): asked as it opens, and after a sign-in
+// ---- the reader's Overleaf projects, in the menu (overleaf/projects): asked as it opens, and after a sign-in or out.
+// Only the latest ask's answer is taken, and only if it is of the account signed in as it was asked -- one come late,
+// after a sign-out or another sign-in, is dropped: no account's projects shown under another's.
 async function olList() {
-  if (ed.ol.listing) return;
+  const turn = ++ed.ol.listTurn, who = ed.ol.listedFor || "";
   ed.ol.listing = true; olDrawList();
-  try { ed.ol.list = await get("overleaf/projects"); }
-  catch (e) { ed.ol.list = { projects: [], error: e.message }; }
+  let got;
+  try { got = await get("overleaf/projects"); }
+  catch (e) { got = { projects: [], error: e.message, user_id: who }; }
+  if (turn !== ed.ol.listTurn) return;
   ed.ol.listing = false;
+  ed.ol.list = (got.user_id || "") === who ? got : { projects: [], user_id: who };
   olDrawList();
 }
 // Its part of the menu, made once each time the menu opens: what is typed in its box kept as the rest is drawn again.

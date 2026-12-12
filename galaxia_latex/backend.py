@@ -447,35 +447,46 @@ class Latex:
         return got
 
     def overleaf_projects(self, here: Here) -> dict:
-        """The user's Overleaf projects, and where each is on this machine: {projects: [{...Account.listing's, url,
-        folder: {path, how ("dropbox": Overleaf's Dropbox sync keeps it there; "linked": a LaTeX editor of the
-        gatherer has its folder linked to it), main (its main.tex, if it has one at its top)} -- None, not here}],
-        dropbox (the folder the Dropbox sync keeps them in here; None: not set up here), at (when the list was read),
-        stale (the list remembered from then: Overleaf can't be asked now), signed_out? | error? (why)}."""
+        """The user's Overleaf projects, and where each is on this machine: {user_id (the account they are of: the
+        panel shows them only while it is the one signed in), projects: [{...Account.listing's, url, folder: {path, how
+        ("linked": a LaTeX editor of the gatherer has its folder linked to it, and no other folder, and the folder to
+        no other project; "dropbox": Overleaf's Dropbox sync keeps it there, by its name, and no link names that folder
+        for another), main (its main.tex, if it has one at its top)} -- None, not here or not to be told}], dropbox (the
+        folder the Dropbox sync keeps them in here; None: not set up here), at (when the list was read), stale (the
+        list remembered from then: Overleaf can't be asked now), signed_out? | error? (why)}."""
         got: Dict[str, Any] = {"dropbox": O.dropbox_home(), "stale": False}
         try:
-            projects, got["at"] = self.overleaf.listing(), time.time()
+            (got["user_id"], projects), got["at"] = self.overleaf.listing(), time.time()
         except (O.SignedOut, O.OverleafError) as exc:
-            got["at"], projects = self.overleaf.remembered()
+            got["user_id"], got["at"], projects = self.overleaf.remembered()
             got["stale"] = True
             got["signed_out" if isinstance(exc, O.SignedOut) else "error"] = str(exc)
-        linked: Dict[str, str] = {}
+        links: Dict[str, set] = {}                               # project -> the folders linked to it
         for i in self.mine(here.instance.gatherer) or [here.instance]:
             try:
                 said = self.galaxia.at(i).events.read(["latex.overleaf"], limit=200)
             except GalaxiaError:
                 continue
             named = next((e["payload"] for e in reversed(said) if isinstance(e.get("payload"), dict)), None)
-            if named and named.get("project") and (named.get("root") or i.folder):
-                linked.setdefault(named["project"], named.get("root") or i.folder)
-        boxed = O.local_folders(projects, got["dropbox"])
+            root = (named or {}).get("root") or i.folder
+            if named and named.get("project") and root:
+                links.setdefault(named["project"], set()).add(os.path.realpath(root))
+        owners: Dict[str, set] = {}                              # folder -> the projects linked to it
+        for pid, roots in links.items():
+            for root in roots:
+                owners.setdefault(root, set()).add(pid)
+        linked = {pid: next(iter(roots)) for pid, roots in links.items()
+                  if len(roots) == 1 and len(owners[next(iter(roots))]) == 1}
+        boxed = {pid: os.path.realpath(path) for pid, path in O.local_folders(projects, got["dropbox"]).items()}
+        boxed = {pid: path for pid, path in boxed.items() if path not in owners or linked.get(pid) == path}
         out = []
         for p in projects:
-            path, how = (boxed[p["id"]], "dropbox") if p["id"] in boxed else (linked.get(p["id"]), "linked")
+            path = linked.get(p["id"]) or boxed.get(p["id"])
             folder = None
             if path and os.path.isdir(path):
                 main = os.path.join(path, "main.tex")
-                folder = {"path": path, "how": how, "main": main if os.path.isfile(main) else None}
+                folder = {"path": path, "how": "dropbox" if boxed.get(p["id"]) == path else "linked",
+                          "main": main if os.path.isfile(main) else None}
             out.append({**p, "url": f"{O.SITE}/project/{p['id']}", "folder": folder})
         got["projects"] = out
         return got
