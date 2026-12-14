@@ -1,7 +1,7 @@
 # LaTeX Editor
 
-Edit a paper's LaTeX live with your actors, build it and see the PDF: the paper's files edited by you and
-the actors at once, and beside them its build -- latexmk on its main .tex unless you or an agent set another command
+Edit a paper's LaTeX live with your agents, build it and see the PDF: the paper's files edited by you and
+the agents at once, and beside them its build -- latexmk on its main .tex unless you or an agent set another command
 -- with the PDF it makes, SyncTeX from a line to its place in the PDF and back, and the build's errors and warnings on
 their lines. One per folder, with an agent of its own.
 

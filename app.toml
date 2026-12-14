@@ -11,7 +11,7 @@
 name = "latex"
 label = "LaTeX Editor"
 version = "1"
-description = "edit a paper's LaTeX live with your actors, build it and see the PDF"
+description = "edit a paper's LaTeX live with your agents, build it and see the PDF"
 instances = "many"
 access = "task"
 mark = "mark.svg"

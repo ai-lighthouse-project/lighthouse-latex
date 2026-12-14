@@ -11,7 +11,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "galaxia-latex"
 version = "1"
-description = "edit a paper's LaTeX live with your actors, build it and see the PDF"
+description = "edit a paper's LaTeX live with your agents, build it and see the PDF"
 requires-python = ">=3.11"
 dependencies = ["galaxia-fileedit @ git+https://github.com/galaxia-hq/galaxia-fileedit@v0.2.1"]
 

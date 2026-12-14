@@ -355,7 +355,7 @@ class Latex:
                                  f"apps call latex_preview_set`), or in the LaTeX editor")
         if row["needs_ok"]:
             if by != USER:
-                who = "the user" if row["set_by"] == USER else f"actor {row['set_by']}"
+                who = "the user" if row["set_by"] == USER else f"agent {row['set_by']}"
                 raise R.PreviewError(f"the user has not let this command run yet ({row['command']!r}, set by {who}): "
                                      f"they are asked when they next run it in the LaTeX editor, and once they let it run, "
                                      f"your run runs it too")
