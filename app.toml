@@ -6,7 +6,7 @@
 # dev server, an HTML build): what it makes is shown beside the file. One per LaTeX editor started, on a folder, with
 # an agent of its own (started with it), who alone is given its tools and instructions -- as the Browser and
 # DocWriter are. Lines selected in a file are sent from there to any actor of the gatherer, with what to do, as the
-# user's message (message_actors). Its backend is a process of its own (galaxia_app); its panel talks to Galaxia with the
+# user's message (message_actors). Its backend is a process of its own (galaxia_app); its panel talks to Lighthouse with the
 # panel kit (Galaxia.connect()).
 name = "latex"
 label = "LaTeX Editor"

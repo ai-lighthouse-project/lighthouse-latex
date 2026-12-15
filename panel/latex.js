@@ -1,5 +1,5 @@
 // ------------------------------------------------------------------ the LaTeX editor
-// What the LaTeX editor adds to galaxia-fileedit's editor (its panel's code, from /api/fileedit/: its backend's
+// What the LaTeX editor adds to lighthouse-fileedit's editor (its panel's code, from /api/fileedit/: its backend's
 // FileEdit serves it from the installed library), given to it by edAdd: the project's preview in a column beside the
 // file (preview.js: ed.pv), run by Execute (⌘↵); a LaTeX build's problems marked on their lines; "→ PDF" and a
 // double-click in a TeX source, to its place in the PDF; and ⌘B / ⌘I in LaTeX's markup, \textbf{…} and \textit{…}; the

@@ -12,7 +12,7 @@ import unittest
 import urllib.request
 from unittest import mock
 
-from latexhome import CHAPTER, LOG, free_port, git, project  # noqa: F401 - (Galaxia's first)
+from latexhome import CHAPTER, LOG, free_port, git, project  # noqa: F401 - (Lighthouse's first)
 
 from galaxia_latex import runs as R
 from galaxia_latex import texlog as T

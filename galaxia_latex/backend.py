@@ -7,7 +7,7 @@ preview's and Overleaf's state), and registers their tools and routes. Its own p
 route each:
 
     preview/about, preview/files/<token>/<rel...>, preview/synctex  the project's preview and what it made (a file it
-                                                                    made served by Galaxia from disk: Response.file_at)
+                                                                    made served by Lighthouse from disk: Response.file_at)
     overleaf, overleaf/signin, signout, cancel, link, files,        who changed the paper on Overleaf (overleaf.py):
     changes                                                         the user's sign-in, the project of the folder the
                                                                     panel shows (its `root`), which files each person
@@ -146,7 +146,7 @@ def _routes(requests: Any, latex: "Latex") -> None:
 
     @get("preview/files/<token>/<rel...>")
     def made(here, query, token, rel):
-        """What a run made: served by Galaxia from disk, in ranges."""
+        """What a run made: served by Lighthouse from disk, in ranges."""
         _bound(here)
         try:
             real, kind, checkout = latex.runs.located(token, rel)

@@ -1,4 +1,4 @@
-// The LaTeX editor (its file editing galaxia-fileedit's), set up as the Browser and DocWriter are: started from the list's
+// The LaTeX editor (its file editing lighthouse-fileedit's), set up as the Browser and DocWriter are: started from the list's
 // App Dock ("New app") on a folder, on its own with an agent of its own; its panel in the top row under the head the
 // platform draws over every app's; opened on a file by a link to it too, the file edited there and saved to disk;
 // beside the file, the project's preview, run by Execute and shown in a column of its own, a source's place sent back
@@ -27,9 +27,9 @@ import {
   startEditor,
 } from "./latex-home";
 
-// The apps' frames in one process in Chrome (Galaxia's oneProcess): the editor closed by its row's card (endEditor's
-// closePanel) is a hover from the page into the Sidebar's frame -- the list, where Galaxia draws it -- and on to its
-// card's popup, which Playwright's pointer does not carry across processes. A Galaxia from before the Sidebar ships none,
+// The apps' frames in one process in Chrome (Lighthouse's oneProcess): the editor closed by its row's card (endEditor's
+// closePanel) is a hover from the page into the Sidebar's frame -- the list, where Lighthouse draws it -- and on to its
+// card's popup, which Playwright's pointer does not carry across processes. A Lighthouse from before the Sidebar ships none,
 // and needs none: its list is the page's own.
 (galaxia as { oneProcess?: () => void }).oneProcess?.();
 
@@ -213,7 +213,7 @@ test("left while typing in a LaTeX editor's file, the cursor is back where it wa
   await page.keyboard.type("!");
   await expect.poll(line250).toBe("x250 = 250 #here!"); // typing goes on where it was
   // left from the actor's message box: the cursor kept, the keys not taken back (the box in Chat's panel, the agent
-  // pane's frame, where Galaxia draws every agent's pane so; else the page's own)
+  // pane's frame, where Lighthouse draws every agent's pane so; else the page's own)
   const chat = page.locator("#pane-here iframe.app-frame");
   const box = (await chat.count())
     ? page.frameLocator("#pane-here iframe.app-frame").locator("#composer-text")

@@ -1,5 +1,5 @@
 // Who changed the paper on Overleaf, in the LaTeX editor's header (panel/overleaf.js): its Overleaf button and the
-// initials of each co-author who changed the project there, each kept from one header to the next (galaxia-fileedit's
+// initials of each co-author who changed the project there, each kept from one header to the next (lighthouse-fileedit's
 // edKeep) -- the header is drawn again every few seconds and at each edit, and a control made anew between a press and
 // its release would take that click away. Here it is drawn again at each press itself, every time. Overleaf is stood in
 // for by the panel's requests to its backend (overleaf, overleaf/files, overleaf/changes), answered here: a project
@@ -16,9 +16,9 @@ import { expect, test } from "./galaxia/test";
 import { NOW } from "./galaxia/home";
 import { editorPanel, endEditor, project, startEditor } from "./latex-home";
 
-// The apps' frames in one process in Chrome (Galaxia's oneProcess): the editor closed by its row's card (endEditor's
-// closePanel) is a hover from the page into the Sidebar's frame -- the list, where Galaxia draws it -- and on to its
-// card's popup, which Playwright's pointer does not carry across processes. A Galaxia from before the Sidebar ships none,
+// The apps' frames in one process in Chrome (Lighthouse's oneProcess): the editor closed by its row's card (endEditor's
+// closePanel) is a hover from the page into the Sidebar's frame -- the list, where Lighthouse draws it -- and on to its
+// card's popup, which Playwright's pointer does not carry across processes. A Lighthouse from before the Sidebar ships none,
 // and needs none: its list is the page's own.
 (galaxia as { oneProcess?: () => void }).oneProcess?.();
 

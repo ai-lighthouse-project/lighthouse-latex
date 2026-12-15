@@ -1,4 +1,4 @@
-// The LaTeX editor in Review covers every file of its folder, open or not (galaxia-fileedit's): its actor's change to a
+// The LaTeX editor in Review covers every file of its folder, open or not (lighthouse-fileedit's): its actor's change to a
 // file the reader does not have open is a proposal too -- the file on disk as it was until it is accepted -- counted on
 // the file's row in the tree and in the header ("1 proposal in other files"), which opens the next such file at it.
 import fs from "node:fs";
@@ -7,9 +7,9 @@ import * as galaxia from "./galaxia/test";
 import { expect, test } from "./galaxia/test";
 import { editorPanel, endEditor, project, runToken, startEditor } from "./latex-home";
 
-// The apps' frames in one process in Chrome (Galaxia's oneProcess): the editor closed by its row's card (endEditor's
-// closePanel) is a hover from the page into the Sidebar's frame -- the list, where Galaxia draws it -- and on to its
-// card's popup, which Playwright's pointer does not carry across processes. A Galaxia from before the Sidebar ships none,
+// The apps' frames in one process in Chrome (Lighthouse's oneProcess): the editor closed by its row's card (endEditor's
+// closePanel) is a hover from the page into the Sidebar's frame -- the list, where Lighthouse draws it -- and on to its
+// card's popup, which Playwright's pointer does not carry across processes. A Lighthouse from before the Sidebar ships none,
 // and needs none: its list is the page's own.
 (galaxia as { oneProcess?: () => void }).oneProcess?.();
 

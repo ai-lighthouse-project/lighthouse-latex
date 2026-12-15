@@ -1,8 +1,8 @@
 // What the LaTeX editor's browser tests share: a project to open -- a git repository the test makes, with a script that
 // draws an SVG -- a file opened as an agent's link to it opens it (`ag://latex/file/<path>`, drawn as Chat draws a
 // message and clicked), the app's pane and panel, one started as the reader starts an app -- the list's App Dock, "New
-// app" -- on a folder with its agent (and closed again), and what a preview's PDF viewer says. The calls its panel makes over its own connection to Galaxia are held or
-// changed with Galaxia's `holdCalls` (./galaxia/test).
+// app" -- on a folder with its agent (and closed again), and what a preview's PDF viewer says. The calls its panel makes over its own connection to Lighthouse are held or
+// changed with Lighthouse's `holdCalls` (./galaxia/test).
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -79,7 +79,7 @@ export async function openFile(page: Page, file: string) {
 }
 
 /** The page's opens of a LaTeX editor that name no folder given `folder()`'s: on the page's own connection (the system
- * tier's apps.open: Galaxia's shipped opensAs) -- or, a Galaxia from before it ships one (galaxia/connection.ts), its
+ * tier's apps.open: Lighthouse's shipped opensAs) -- or, a Lighthouse from before it ships one (galaxia/connection.ts), its
  * POST /api/apps/open. */
 async function opensAt(page: Page, folder: () => string | undefined) {
   const connection = await import("./galaxia/connection").catch(() => null);
@@ -104,7 +104,7 @@ export async function claudeRuns(page: Page) {
     return home;
   };
   await homeAs(page, runs);
-  // and the list's (the Sidebar's), which follows the home on its own connection -- a Galaxia from before it ships no
+  // and the list's (the Sidebar's), which follows the home on its own connection -- a Lighthouse from before it ships no
   // such helper (galaxia/sidebar.ts), and its list reads the page's home
   const sidebar = await import("./galaxia/sidebar").catch(() => null);
   if (sidebar) await sidebar.sidebarHomeAs(page, runs);
@@ -113,7 +113,7 @@ export async function claudeRuns(page: Page) {
 /** A home as a test changes it: JSON, read as it comes. */
 type Home = ReturnType<typeof JSON.parse>;
 /** The home the page follows as `change` makes it, held still from its first, as a load reads it: on the page's own
- * connection (the system tier's home.watch: Galaxia's shipped pageHomeAs) -- or, a Galaxia from before it ships one
+ * connection (the system tier's home.watch: Lighthouse's shipped pageHomeAs) -- or, a Lighthouse from before it ships one
  * (galaxia/connection.ts), its GET /api/home, its streams held back. */
 async function homeAs(page: Page, change: (home: Home) => Home) {
   type Connection = {
@@ -178,9 +178,9 @@ export async function startEditor(page: Page, repo: string) {
 }
 
 /** A run token of agent `sid`'s, as the agent service gives each run it launches one: a call made as an agent -- its
- * MCP server's, as its harness makes it -- carries one (Galaxia's step 32.3a: one with none is refused). Minted in the
- * test's home (its /api/home's `home`), as Galaxia's own tests mint one (run_tokens.py's `mint`), with the Python
- * Galaxia is installed in (GALAXIA_PYTHON, as playwright.config.ts has it). */
+ * MCP server's, as its harness makes it -- carries one (Lighthouse's step 32.3a: one with none is refused). Minted in the
+ * test's home (its /api/home's `home`), as Lighthouse's own tests mint one (run_tokens.py's `mint`), with the Python
+ * Lighthouse is installed in (GALAXIA_PYTHON, as playwright.config.ts has it). */
 export async function runToken(page: Page, sid: string): Promise<string> {
   const home = String((await (await page.request.get("/api/home")).json()).home || "");
   expect(home).not.toBe("");
@@ -195,7 +195,7 @@ export async function runToken(page: Page, sid: string): Promise<string> {
 }
 
 /** The home as it was, for the tests after: the app closed, and its agent with it -- an app's own agents are closed
- * with it, and one never messaged (only made, as the tests' are) forgotten (Galaxia's agents.close, DESIGN.md 44.7), so
+ * with it, and one never messaged (only made, as the tests' are) forgotten (Lighthouse's agents.close, DESIGN.md 44.7), so
  * there is no session of it left to discard. */
 export async function endEditor(page: Page, request: APIRequestContext, sid: string, src: URL) {
   await closePanel(page, editorPane(page));
@@ -211,7 +211,7 @@ export async function endEditor(page: Page, request: APIRequestContext, sid: str
 }
 
 const SIDEBAR = "#slot-side > .app-pane[data-app=sidebar] > iframe";
-/** The list of actors where Galaxia draws it: the Sidebar's frame, in the list's column -- or, a Galaxia from before it,
+/** The list of actors where Lighthouse draws it: the Sidebar's frame, in the list's column -- or, a Lighthouse from before it,
  * the page itself. */
 export async function list(page: Page): Promise<Page | FrameLocator> {
   return (await page.locator(SIDEBAR).count()) ? page.frameLocator(SIDEBAR) : page;

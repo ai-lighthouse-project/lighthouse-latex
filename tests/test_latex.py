@@ -1,10 +1,10 @@
 """The LaTeX editor app (app.toml, backend.py): set up as the Browser and DocWriter are -- one per LaTeX editor started,
-on a folder, its tools its attached actor's -- its panel and its routes over Galaxia's files shared live
+on a folder, its tools its attached actor's -- its panel and its routes over Lighthouse's files shared live
 (galaxia-fileedit, whose own tests are that library's), and each git project's preview beside the file -- the command
 its Execute runs in the checkout of the file open, and what it makes -- kept as its events (each project's by its
 repository, shared by the gatherer's LaTeX editors), set by the user (its panel) or an agent (its tools; from its shell,
 `galaxia apps call latex_preview_<...>`), an agent's command run only once the user lets it; its runs told to its
-panels, its files served on its own origin. Its backend alone against the fake Galaxia (AppTest); through a platform
+panels, its files served on its own origin. Its backend alone against the fake Lighthouse (AppTest); through a platform
 with it installed (ServedTest, EditToolsTest): its panel and what it serves, its agent's tools as the gateway calls
 them, a file open in its panel (its own connection: galaxia.testing's Panel) and changed as its mode says."""
 import json
@@ -52,7 +52,7 @@ class ManifestTest(unittest.TestCase):
 
 
 class AppBase(unittest.TestCase):
-    """Its backend, in this process, against the fake Galaxia: the project in a folder of the test's own."""
+    """Its backend, in this process, against the fake Lighthouse: the project in a folder of the test's own."""
 
     def setUp(self):
         self.tmp = self.enterContext(tempfile.TemporaryDirectory())
@@ -63,7 +63,7 @@ class AppBase(unittest.TestCase):
 
     def new_fake(self, rows=None, instances=None):
         fake, latex = faked(self)
-        if rows is not None:                             # what another Galaxia kept: its events, its instances
+        if rows is not None:                             # what another Lighthouse kept: its events, its instances
             fake.platform.rows.extend(rows)
             fake.platform.instances.update(instances or {})
         return fake, latex
@@ -228,8 +228,8 @@ class ServedBase(HomeBase):
     def guard(self, channel, path):
         """What the apps say to agent `channel` about to change `path` with its harness's own edit tools, as its run's
         edit guard asks (POST /api/apps/guard): why it may not (an app it is attached to refuses it), else None. The
-        call carries a run token of `channel`'s, as a run's edit guard does -- since Galaxia's step 32.3a one made as
-        an agent with none is refused -- minted in the test's home, as Galaxia's own conformance session mints one."""
+        call carries a run token of `channel`'s, as a run's edit guard does -- since Lighthouse's step 32.3a one made as
+        an agent with none is refused -- minted in the test's home, as Lighthouse's own conformance session mints one."""
         from galaxia.agents.execution.runtime import run_tokens
         query = urllib.parse.urlencode({"gatherer": "g", "channel": channel})
         status, got, _ = self.d.ask("POST", f"/api/apps/guard?{query}", {"path": path},
@@ -278,7 +278,7 @@ class ServedTest(ServedBase):
         for module in (b'"./preview.js"', b'"/api/fileedit/editor.js"', b'"/api/fileedit/start.js"'):
             self.assertIn(module, raw)
         self.assertEqual(self.at_app("/preview.js")[0], 200)
-        for lib in ("page.js", "editor.js", "start.js", "editor.css"):  # galaxia-fileedit's, its backend's on its origin
+        for lib in ("page.js", "editor.js", "start.js", "editor.css"):  # lighthouse-fileedit's, its backend's on its origin
             status, headers, _ = self.at_app(f"/api/fileedit/{lib}")
             self.assertEqual(status, 200)
             if lib.endswith(".js"):
@@ -333,7 +333,7 @@ class EditToolsTest(ServedBase):
     @property
     def told(self):
         """What it told its agent c1 (context_stream events in c1's channel), as (event, channel), oldest first -- not
-        Galaxia's own word to c1 on what it may use (its stream "Apps")."""
+        Lighthouse's own word to c1 on what it may use (its stream "Apps")."""
         return [(e, "c1") for e in self.d.events("latex", self.inst, ["context_stream"], channel="c1")
                 if e["payload"].get("stream") != "Apps"]
 

@@ -9,7 +9,7 @@ import time
 import unittest
 from unittest import mock
 
-import latexhome  # noqa: F401 - Galaxia's first
+import latexhome  # noqa: F401 - Lighthouse's first
 
 from galaxia_latex import signin
 

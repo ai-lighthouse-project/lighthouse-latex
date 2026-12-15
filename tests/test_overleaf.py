@@ -3,7 +3,7 @@ the file as it is here, the user's own Dropbox's left out; a file put in whole (
 and after; who changed which file from the changes one by one (not the updates, which merge people); the sign-in kept,
 and found lapsed; a Dropbox-synced folder's project found by its name; the user's projects, and where each is here; and
 the panel's routes (overleaf, overleaf/link, overleaf/changes, overleaf/files, overleaf/projects: its backend in this
-process, against the fake Galaxia) -- against a stand-in for Overleaf's site, here, that answers as its History panel's
+process, against the fake Lighthouse) -- against a stand-in for Overleaf's site, here, that answers as its History panel's
 endpoints and its projects page do."""
 import html
 import http.server
@@ -496,7 +496,7 @@ class ChangesTest(SiteBase, unittest.TestCase):
 
 
 class RoutesTest(SiteBase, unittest.TestCase):
-    """The panel's routes, of its backend in this process against the fake Galaxia."""
+    """The panel's routes, of its backend in this process against the fake Lighthouse."""
 
     def setUp(self):
         self.site()
