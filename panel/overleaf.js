@@ -344,7 +344,7 @@ function olDrawPop() {
   if (!v.signed_in) {
     rows.push(el("div", { class: "ed-ol-say", text: v.signed_out
       ? "Your Overleaf sign-in lapsed. Sign in again to see who changed this paper's lines on Overleaf."
-      : "Sign in to Overleaf to see who changed this paper's lines there. A Chrome window opens on Overleaf's sign-in; sign in any way you like, and it closes by itself." }));
+      : "Sign in to Overleaf to see who changed this paper's lines there. A Chrome window opens for it and closes by itself." }));
     if (signing) rows.push(el("div", { class: "ed-ol-row" }, el("span", { class: "ed-ol-wait", text: "Waiting for you to sign in, in the Chrome window…" }),
       el("button", { type: "button", onclick: () => olDo("cancel") }, "Cancel")));
     else rows.push(el("div", { class: "ed-ol-row" }, el("button", { type: "button", class: "primary", onclick: () => olDo("signin") }, "Sign in")));
