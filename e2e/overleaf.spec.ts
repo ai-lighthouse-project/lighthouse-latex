@@ -11,16 +11,16 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Route } from "@playwright/test";
-import * as galaxia from "./galaxia/test";
-import { expect, test } from "./galaxia/test";
-import { NOW } from "./galaxia/home";
+import * as lighthouse from "./lighthouse/test";
+import { expect, test } from "./lighthouse/test";
+import { NOW } from "./lighthouse/home";
 import { editorPanel, endEditor, project, startEditor } from "./latex-home";
 
 // The apps' frames in one process in Chrome (Lighthouse's oneProcess): the editor closed by its row's card (endEditor's
 // closePanel) is a hover from the page into the Sidebar's frame -- the list, where Lighthouse draws it -- and on to its
 // card's popup, which Playwright's pointer does not carry across processes. A Lighthouse from before the Sidebar ships none,
 // and needs none: its list is the page's own.
-(galaxia as { oneProcess?: () => void }).oneProcess?.();
+(lighthouse as { oneProcess?: () => void }).oneProcess?.();
 
 test("its Overleaf button and a co-author's initials take their click though the header is drawn again between press and release", async ({
   page,

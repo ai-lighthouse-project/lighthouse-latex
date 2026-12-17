@@ -1,4 +1,4 @@
-# The LaTeX editor: a paper's files edited live (galaxia-fileedit: every page with a file open, and the file on
+# The LaTeX editor: a paper's files edited live (lighthouse-fileedit: every page with a file open, and the file on
 # disk, one more of its editors -- the lines the user is editing, its conflict zone, asked about),
 # and beside the file its build: the command that builds the paper (latexmk on its main .tex, until another is set),
 # set by the user or an agent, run by either (Execute, ⌘↵), and the PDF it makes -- a source line to its place in the
@@ -6,8 +6,8 @@
 # dev server, an HTML build): what it makes is shown beside the file. One per LaTeX editor started, on a folder, with
 # an agent of its own (started with it), who alone is given its tools and instructions -- as the Browser and
 # DocWriter are. Lines selected in a file are sent from there to any actor of the gatherer, with what to do, as the
-# user's message (message_actors). Its backend is a process of its own (galaxia_app); its panel talks to Lighthouse with the
-# panel kit (Galaxia.connect()).
+# user's message (message_actors). Its backend is a process of its own (lighthouse_app); its panel talks to Lighthouse with the
+# panel kit (Lighthouse.connect()).
 name = "latex"
 label = "LaTeX Editor"
 version = "1"
@@ -16,7 +16,7 @@ instances = "many"
 access = "task"
 mark = "mark.svg"
 replaces = ["editor"]
-galaxia = "1.2"
+lighthouse = "1.31"
 instructions = """You work with the user's LaTeX editor, in the platform: it edits the files of a folder (a paper's) live,
 the user and you together. Change files with its tools -- latex_read, latex_edit (old_string -> new_string, as your own
 Edit), latex_write (a whole file) -- not your own edit tools or shell commands: a file in its folder is changed as its mode
@@ -33,14 +33,14 @@ the PDF, a file it writes, the page of a server it starts, or its output. Set it
 latex_preview_run, once the user has let that command run: a command you set waits for them to run it in the LaTeX
 editor first. A build's errors and warnings come back as `file:line: message`. latex_preview_show says what it is now;
 latex_preview_stop stops its run. The same from the shell:
-`galaxia apps call latex_preview_<show|set|run|stop|clear>`."""
+`lighthouse apps call latex_preview_<show|set|run|stop|clear>`."""
 
 [agent]
 offered = true
 name = "LaTeX · {folder}"
 
 [backend]
-command = ["python", "-m", "galaxia_latex.backend"]
+command = ["python", "-m", "lighthouse_latex.backend"]
 
 [panel]
 entry = "panel/index.html"
@@ -126,7 +126,7 @@ description = "No build for the project any more: {key}."
 name = "latex.preview_ran"
 description = "A run, once over: {key, checkout, command, show, by, file, state, code, started, ended}."
 
-# A file, from a link to it (galaxia_app's links): shown at a line, in the LaTeX editor -- a plain file path an agent writes
+# A file, from a link to it (lighthouse_app's links): shown at a line, in the LaTeX editor -- a plain file path an agent writes
 # opens in the Files app instead (its `paths`).
 [[links]]
 form = "file/<path...>"

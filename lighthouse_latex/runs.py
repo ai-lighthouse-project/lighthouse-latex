@@ -79,8 +79,8 @@ TEX_HEAD = 65_536           # the most bytes of a .tex file looked at
 TEX_MANY = 200              # the most .tex files of a folder looked at
 TEX_LOG = 32_000_000        # the largest TeX log read for its problems
 #: The environment a run is not given: what says the platform runs inside an agent's session (an agent's
-#: GALAXIA_AGENT and GALAXIA_PLATFORM, a harness's own).
-NOT_PASSED = re.compile(r"^(CLAUDECODE|CLAUDE_CODE_.*|CODEX_.*|GALAXIA_AGENT|GALAXIA_PLATFORM)$")
+#: LIGHTHOUSE_AGENT and LIGHTHOUSE_PLATFORM, a harness's own).
+NOT_PASSED = re.compile(r"^(CLAUDECODE|CLAUDE_CODE_.*|CODEX_.*|LIGHTHOUSE_AGENT|LIGHTHOUSE_PLATFORM)$")
 
 
 class PreviewError(ValueError):
@@ -324,7 +324,7 @@ class Runs:
             self._tell(r, "run", r.view())
             self._tell(r, "ended", r.view())
             return r
-        env = {**self.env(), "GALAXIA_PREVIEW_FILE": file or "", "GALAXIA_PREVIEW_CHECKOUT": checkout,
+        env = {**self.env(), "LIGHTHOUSE_PREVIEW_FILE": file or "", "LIGHTHOUSE_PREVIEW_CHECKOUT": checkout,
                "BROWSER": "none"}
         shell = _shell()
         run = {"args": [shell, "-c", cmd]} if shell else {"args": cmd, "shell": True}     # shell=True: cmd.exe /c

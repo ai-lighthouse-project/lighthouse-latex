@@ -1,11 +1,11 @@
-# The LaTeX editor's tests, against Lighthouse checked out from its repository (Lighthouse's galaxia/testing/README.md):
-# its Python tests (tests/, unittest), its backend checked against the protocol (galaxia_app's conformance), its panel
-# linted (galaxia.testing.lint_panels), and
+# The LaTeX editor's tests, against Lighthouse checked out from its repository (Lighthouse's lighthouse/testing/README.md):
+# its Python tests (tests/, unittest), its backend checked against the protocol (lighthouse_app's conformance), its panel
+# linted (lighthouse.testing.lint_panels), and
 # its browser tests in Chromium, Firefox and WebKit on a platform of Lighthouse's test home with this app installed
 # (playwright.config.ts).
 #
 # Lighthouse's repository is private: the run checks it out with a read-only deploy key, this repository's secret
-# GALAXIA_DEPLOY_KEY (DEVELOPE.md, "CI"). So is galaxia-fileedit's, the library the app is built on (pyproject.toml's
+# GALAXIA_DEPLOY_KEY (DEVELOPE.md, "CI"). So is lighthouse-fileedit's, the library the app is built on (pyproject.toml's
 # dependencies: a git URL at a tag): pip fetches it with a deploy key of its own, the secret
 # GALAXIA_FILEEDIT_DEPLOY_KEY, git told to reach that URL over SSH (url.insteadOf) with it. Without both, the run says
 # so and stops there, passing. By hand (Run workflow), Lighthouse's branch, tag or commit to test against can be given;
@@ -22,7 +22,7 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
-      galaxia_ref:
+      lighthouse_ref:
         description: "Lighthouse's branch, tag or commit to test against (empty: its default branch)"
         type: string
         default: ""
@@ -31,7 +31,7 @@ permissions:
   contents: read
 
 jobs:
-  galaxia-key:
+  lighthouse-key:
     # Whether Lighthouse can be checked out and installed: its deploy keys set here. A job of its own, as a job's `if`
     # can't read secrets.
     runs-on: ubuntu-latest
@@ -50,14 +50,14 @@ jobs:
             set=false
           fi
           if [ -z "$FILEEDIT_KEY" ]; then
-            echo "::notice title=Tests not run: no GALAXIA_FILEEDIT_DEPLOY_KEY::This repository has no secret GALAXIA_FILEEDIT_DEPLOY_KEY, so galaxia-fileedit (ai-lighthouse-project/lighthouse-fileedit, private), the library this app is built on, can't be installed and the tests did not run. Add a read-only deploy key to ai-lighthouse-project/lighthouse-fileedit (Settings > Deploy keys) and its private key here as the Actions secret GALAXIA_FILEEDIT_DEPLOY_KEY (Settings > Secrets and variables > Actions): DEVELOPE.md, CI."
+            echo "::notice title=Tests not run: no GALAXIA_FILEEDIT_DEPLOY_KEY::This repository has no secret GALAXIA_FILEEDIT_DEPLOY_KEY, so lighthouse-fileedit (ai-lighthouse-project/lighthouse-fileedit, private), the library this app is built on, can't be installed and the tests did not run. Add a read-only deploy key to ai-lighthouse-project/lighthouse-fileedit (Settings > Deploy keys) and its private key here as the Actions secret GALAXIA_FILEEDIT_DEPLOY_KEY (Settings > Secrets and variables > Actions): DEVELOPE.md, CI."
             set=false
           fi
           echo "set=$set" >> "$GITHUB_OUTPUT"
 
   tests:
-    needs: galaxia-key
-    if: needs.galaxia-key.outputs.set == 'true'
+    needs: lighthouse-key
+    if: needs.lighthouse-key.outputs.set == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -70,9 +70,9 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ai-lighthouse-project/lighthouse
-          ref: ${{ inputs.galaxia_ref }}
+          ref: ${{ inputs.lighthouse_ref }}
           ssh-key: ${{ secrets.GALAXIA_DEPLOY_KEY }}
-          path: galaxia
+          path: lighthouse
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -80,21 +80,21 @@ jobs:
         with:
           node-version: "22"
       - run: corepack enable
-      - name: Lighthouse installed (its agent layer, its test harness and galaxia_app with it)
-        run: pip install -e ../galaxia
+      - name: Lighthouse installed (its agent layer, its test harness and lighthouse_app with it)
+        run: pip install -e ../lighthouse
       - name: Build Lighthouse's platform, its page and its shipped apps (its tests serve them)
-        working-directory: galaxia
+        working-directory: lighthouse
         run: node build.mjs # its workspace's packages installed from its lockfile first, then built
-      - name: galaxia-fileedit reached over SSH with its deploy key, as pip fetches it (its URL in pyproject.toml)
+      - name: lighthouse-fileedit reached over SSH with its deploy key, as pip fetches it (its URL in pyproject.toml)
         env:
           KEY: ${{ secrets.GALAXIA_FILEEDIT_DEPLOY_KEY }}
         run: |
-          printf '%s\n' "$KEY" > "$RUNNER_TEMP/galaxia_fileedit_key" && chmod 600 "$RUNNER_TEMP/galaxia_fileedit_key"
+          printf '%s\n' "$KEY" > "$RUNNER_TEMP/lighthouse_fileedit_key" && chmod 600 "$RUNNER_TEMP/lighthouse_fileedit_key"
           ssh-keyscan github.com > "$RUNNER_TEMP/known_hosts" 2>/dev/null
           git config --global url."ssh://git@github.com/ai-lighthouse-project/lighthouse-fileedit".insteadOf "https://github.com/ai-lighthouse-project/lighthouse-fileedit"
-      - name: This app, installed (its dependencies with it, galaxia-fileedit at its tag)
+      - name: This app, installed (its dependencies with it, lighthouse-fileedit at its tag)
         env:
-          GIT_SSH_COMMAND: "ssh -i ${{ runner.temp }}/galaxia_fileedit_key -o IdentitiesOnly=yes -o UserKnownHostsFile=${{ runner.temp }}/known_hosts"
+          GIT_SSH_COMMAND: "ssh -i ${{ runner.temp }}/lighthouse_fileedit_key -o IdentitiesOnly=yes -o UserKnownHostsFile=${{ runner.temp }}/known_hosts"
         run: pip install -e .
       - name: Its Node packages, from its lockfile
         run: pnpm install --frozen-lockfile
@@ -102,14 +102,14 @@ jobs:
       - name: Its Python tests
         run: python -m unittest discover -s tests
       - name: Its backend checked against the protocol
-        run: python -m galaxia_app.conformance --app . -- python -m galaxia_latex.backend
-      - name: Its panel linted (Lighthouse's panel lint; galaxia-fileedit's modules, where it is installed)
+        run: python -m lighthouse_app.conformance --app . -- python -m lighthouse_latex.backend
+      - name: Its panel linted (Lighthouse's panel lint; lighthouse-fileedit's modules, where it is installed)
         run: >-
-          python -m galaxia.testing.lint_panels
-          --served "/api/fileedit/=$(python -c 'import galaxia_fileedit; print(galaxia_fileedit.PANEL)')"
+          python -m lighthouse.testing.lint_panels
+          --served "/api/fileedit/=$(python -c 'import lighthouse_fileedit; print(lighthouse_fileedit.PANEL)')"
       - name: Its browser tests
         env:
-          GALAXIA_PYTHON: python
+          LIGHTHOUSE_PYTHON: python
         run: pnpm e2e
       - if: failure()
         uses: actions/upload-artifact@v4

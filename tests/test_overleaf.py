@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 
 from latexhome import faked, project
 
-from galaxia_latex import overleaf as O
+from lighthouse_latex import overleaf as O
 
 ME, CO = "a" * 24, "b" * 24
 B = "e" * 24                    # another account, signed in here after the user's

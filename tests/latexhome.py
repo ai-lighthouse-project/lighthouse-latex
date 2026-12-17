@@ -1,24 +1,24 @@
 """What the LaTeX editor's tests share: the app's folder (its app.toml), its backend against the fake Lighthouse (`faked`),
-a git project to open, and a LaTeX build's log to read. Lighthouse's own, and its galaxia_app, imported first; its own
-modules by their package's name (galaxia_latex): run from the app's folder (`python -m unittest discover -s tests`)
+a git project to open, and a LaTeX build's log to read. Lighthouse's own, and its lighthouse_app, imported first; its own
+modules by their package's name (lighthouse_latex): run from the app's folder (`python -m unittest discover -s tests`)
 with Lighthouse installed, or anywhere after `pip install -e .`."""
 import os
 import socket
 import subprocess
 
-import galaxia.testing  # noqa: F401 - Lighthouse's (and its galaxia_app) first
-from galaxia_app.testing import FakeGalaxia
+import lighthouse.testing  # noqa: F401 - Lighthouse's (and its lighthouse_app) first
+from lighthouse_app.testing import FakeLighthouse
 
-from galaxia_latex.backend import setup
+from lighthouse_latex.backend import setup
 
 APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))     # its app.toml: what it may call
 
 
 def faked(test, **kw):
-    """Its backend's setup(galaxia) given a fake Lighthouse's object, as its program gives it connect()'s -- the fake closed,
+    """Its backend's setup(lighthouse) given a fake Lighthouse's object, as its program gives it connect()'s -- the fake closed,
     then its Latex, as the test ends -> (the fake, its Latex: what setup made)."""
     made = []
-    fake = FakeGalaxia(lambda galaxia: made.append(setup(galaxia)), folder=APP, **kw)
+    fake = FakeLighthouse(lambda lighthouse: made.append(setup(lighthouse)), folder=APP, **kw)
     test.addCleanup(made[0].close)
     test.addCleanup(fake.close)
     return fake, made[0]

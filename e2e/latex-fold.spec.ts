@@ -7,16 +7,16 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import * as galaxia from "./galaxia/test";
-import { engine, expect, test } from "./galaxia/test";
-import { CLAUDE, CODEX, openActor } from "./galaxia/home";
+import * as lighthouse from "./lighthouse/test";
+import { engine, expect, test } from "./lighthouse/test";
+import { CLAUDE, CODEX, openActor } from "./lighthouse/home";
 import { editorPane, editorPanel, endEditor, inPdf, list, openFile, project, startEditor } from "./latex-home";
 
 // The apps' frames in one process in Chrome (Lighthouse's oneProcess): the editor closed by its row's card (endEditor's
 // closePanel) is a hover from the page into the Sidebar's frame -- the list, where Lighthouse draws it -- and on to its
 // card's popup, which Playwright's pointer does not carry across processes. A Lighthouse from before the Sidebar ships none,
 // and needs none: its list is the page's own.
-(galaxia as { oneProcess?: () => void }).oneProcess?.();
+(lighthouse as { oneProcess?: () => void }).oneProcess?.();
 
 test("the LaTeX editor's text folds away beside its preview, the preview taking the width, until it is shown again", async ({
   page,

@@ -18,7 +18,7 @@
 // Overleaf's projects page says it; the list remembered for when Overleaf can't be asked), each with where it is on this
 // machine -- its Dropbox copy, or a folder linked to it -- and Open: the tree moved to its folder, its main.tex opened.
 // One not here is said so, with how to have it here: Overleaf's own Dropbox sync. Nothing here syncs.
-import { ago, el, galaxia, get, HUE_MAIN, paneNote, post } from "/api/fileedit/page.js";
+import { ago, el, lighthouse, get, HUE_MAIN, paneNote, post } from "/api/fileedit/page.js";
 import { ed, edGo, edHead, edKeep, edRel, edShowFile, edShowFolder, edUnder } from "/api/fileedit/editor.js";
 import { edTree } from "/api/fileedit/editor-tree.js";
 import { edSince, edWindowSaid } from "/api/fileedit/recent.js";
@@ -455,7 +455,7 @@ export const olParts = { head: olButton, who: olWho, marks: olRowMarks, view: ol
   windowPicked: () => { olFiles(); olAsk(true); },        // the Changes window picked: asked again at once
   viewed: (s) => { s.ol.sig = ""; olMark(s, ed.ol.path === s.path ? ed.ol.lines : []); olAsk(true); } };
 export function olStart() {
-  if (!galaxia) return;
+  if (!lighthouse) return;
   olLoad();
   clearInterval(ed.ol.timer);
   ed.ol.timer = setInterval(() => {

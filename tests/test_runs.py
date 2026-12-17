@@ -14,8 +14,8 @@ from unittest import mock
 
 from latexhome import CHAPTER, LOG, free_port, git, project  # noqa: F401 - (Lighthouse's first)
 
-from galaxia_latex import runs as R
-from galaxia_latex import texlog as T
+from lighthouse_latex import runs as R
+from lighthouse_latex import texlog as T
 
 
 class RunsBase(unittest.TestCase):
@@ -127,7 +127,7 @@ class RunTest(RunsBase):
         self.assertEqual((r.state, r.code, r.text()), ("failed", 3, "half\n"))
 
     def test_a_run_is_told_the_file_open_and_its_checkout(self):
-        r = self.run_now('echo "$GALAXIA_PREVIEW_FILE|$GALAXIA_PREVIEW_CHECKOUT"', file=self.plot)
+        r = self.run_now('echo "$LIGHTHOUSE_PREVIEW_FILE|$LIGHTHOUSE_PREVIEW_CHECKOUT"', file=self.plot)
         self.assertEqual((r.state, r.text()), ("done", f"{self.plot}|{self.repo}\n"))
 
     def test_closed_it_waits_for_a_run_s_end_to_be_told(self):
@@ -173,13 +173,13 @@ class RunTest(RunsBase):
             self.runs.start(self.repo, self.repo, "", "../elsewhere.html", None, "")
 
     def test_a_run_is_not_given_the_agent_session_it_was_started_from(self):
-        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": "x", "GALAXIA_AGENT": "y",
-                                          "GALAXIA_PLATFORM": "http://127.0.0.1:1", "KEEP_ME": "1",
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": "x", "LIGHTHOUSE_AGENT": "y",
+                                          "LIGHTHOUSE_PLATFORM": "http://127.0.0.1:1", "KEEP_ME": "1",
                                           "ANTHROPIC_BASE_URL": "http://127.0.0.1:4122/h/live"}):
             env = R.run_env()
         self.assertNotIn("CLAUDE_CODE_SESSION_ID", env)
-        self.assertNotIn("GALAXIA_AGENT", env)                 # an agent's
-        self.assertNotIn("GALAXIA_PLATFORM", env)
+        self.assertNotIn("LIGHTHOUSE_AGENT", env)                 # an agent's
+        self.assertNotIn("LIGHTHOUSE_PLATFORM", env)
         self.assertNotIn("ANTHROPIC_BASE_URL", env)
         self.assertEqual(env["KEEP_ME"], "1")
 

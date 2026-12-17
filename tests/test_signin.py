@@ -11,7 +11,7 @@ from unittest import mock
 
 import latexhome  # noqa: F401 - Lighthouse's first
 
-from galaxia_latex import signin
+from lighthouse_latex import signin
 
 
 class _Site(http.server.BaseHTTPRequestHandler):

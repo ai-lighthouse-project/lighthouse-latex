@@ -1,8 +1,8 @@
-"""The LaTeX editor (app.toml): a paper's files edited live, with the actors (galaxia-fileedit's FileEdit, its panel's
+"""The LaTeX editor (app.toml): a paper's files edited live, with the actors (lighthouse-fileedit's FileEdit, its panel's
 code and its agents' file tools), and beside them the project's build -- its preview (runs.py): a command run in the
 checkout (latexmk on the main .tex, guessed until one is set), set by the user in the panel or by an agent with its
-tools (from the shell too: `galaxia apps call latex_preview_<...>`), run by either, and what it makes. A plain program, run
-as its manifest says (`python -m galaxia_latex.backend`): `setup(galaxia)` makes its FileEdit and its `Latex` (the
+tools (from the shell too: `lighthouse apps call latex_preview_<...>`), run by either, and what it makes. A plain program, run
+as its manifest says (`python -m lighthouse_latex.backend`): `setup(lighthouse)` makes its FileEdit and its `Latex` (the
 preview's and Overleaf's state), and registers their tools and routes. Its own panel requests, beside FileEdit's, a
 route each:
 
@@ -52,10 +52,10 @@ import threading
 import time
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
-from galaxia_app import (Caller, GalaxiaError, Here, Instance, Invalid, NotFound, Refused, Response, ToolResult,
+from lighthouse_app import (Caller, LighthouseError, Here, Instance, Invalid, NotFound, Refused, Response, ToolResult,
                          connect)
 
-from galaxia_fileedit import USER, FileEdit
+from lighthouse_fileedit import USER, FileEdit
 
 from . import overleaf as O
 from . import runs as R
@@ -68,14 +68,14 @@ TEX = (".tex", ".ltx")       # a LaTeX source, at a folder's top: the folder a p
 PREVIEW_TOOLS = ("preview_show", "preview_set", "preview_run", "preview_stop", "preview_clear")
 
 
-def setup(galaxia: Any) -> "Latex":
-    """The LaTeX editor's handlers, registered on `galaxia`: FileEdit's (its files edited live), its preview's tools,
+def setup(lighthouse: Any) -> "Latex":
+    """The LaTeX editor's handlers, registered on `lighthouse`: FileEdit's (its files edited live), its preview's tools,
     its own routes, `takes_over` -> its Latex, which the program closes as it ends."""
-    latex = Latex(galaxia, FileEdit(galaxia, called="LaTeX editor"))
-    galaxia.takes_over(takes_over)
+    latex = Latex(lighthouse, FileEdit(lighthouse, called="LaTeX editor"))
+    lighthouse.takes_over(takes_over)
     for t in PREVIEW_TOOLS:
-        galaxia.tools.handle(t, functools.partial(latex.tool, t))
-    _routes(galaxia.requests, latex)
+        lighthouse.tools.handle(t, functools.partial(latex.tool, t))
+    _routes(lighthouse.requests, latex)
     return latex
 
 
@@ -220,8 +220,8 @@ class Latex:
     """What the LaTeX editor keeps beside FileEdit's (module doc): each project's preview, as its events say, and its
     runs (runs.Runs); the servers none shows, stopped; the user's Overleaf sign-in and its projects' histories."""
 
-    def __init__(self, galaxia: Any, files: FileEdit):
-        self.galaxia = galaxia
+    def __init__(self, lighthouse: Any, files: FileEdit):
+        self.lighthouse = lighthouse
         self.files = files                                       # its files edited live (FileEdit: its live documents)
         self.lock = threading.Lock()
         self.runs = R.Runs(self._told)
@@ -229,7 +229,7 @@ class Latex:
         self.keys: Dict[str, Instance] = {}                      # repository -> the instance last asked of it
         self.closed = threading.Event()
         threading.Thread(target=self._idle, name="latex-preview-idle", daemon=True).start()
-        self.overleaf = O.Account(galaxia.data.folder())
+        self.overleaf = O.Account(lighthouse.data.folder())
         self.history = O.History(self.overleaf)
 
     def close(self) -> None:
@@ -242,7 +242,7 @@ class Latex:
 
     def mine(self, gatherer: str) -> List[Instance]:
         """The gatherer's LaTeX editors open."""
-        return [Instance.from_dict(i) for i in self.galaxia.instances.list() if i.get("gatherer") == gatherer]
+        return [Instance.from_dict(i) for i in self.lighthouse.instances.list() if i.get("gatherer") == gatherer]
 
     # -- its preview's tools
 
@@ -275,7 +275,7 @@ class Latex:
                     _, checkout = self.place(here, path)
                     self.runs.end(checkout, "stopped")
                     return ToolResult.json(_said(self.about(here, path), by))
-        except GalaxiaError as exc:
+        except LighthouseError as exc:
             return ToolResult.error(str(exc))
         return ToolResult.error(f"{tool}: no such tool")
 
@@ -289,7 +289,7 @@ class Latex:
                 return self.rows[(instance.gatherer, key)]
         row: Optional[dict] = None
         found = [e for i in self.mine(instance.gatherer) or [instance]
-                 for e in self.galaxia.at(i).events.read(list(EVENTS), limit=5000)]
+                 for e in self.lighthouse.at(i).events.read(list(EVENTS), limit=5000)]
         for e in sorted(found, key=lambda e: e["row_id"]):
             p = e["payload"] or {}
             if p.get("key") != key:
@@ -323,8 +323,8 @@ class Latex:
         """`message` to the panels of the gatherer's LaTeX editors (each takes what is its project's)."""
         for i in self.mine(gatherer):
             try:
-                self.galaxia.at(i).panels.tell(message)
-            except GalaxiaError:
+                self.lighthouse.at(i).panels.tell(message)
+            except LighthouseError:
                 pass
 
     def place(self, here: Here, path: Optional[str]) -> tuple:
@@ -351,7 +351,7 @@ class Latex:
         key, checkout = self.place(here, path)
         row = self.shown(self.row(here, key))
         if row is None:
-            raise R.PreviewError(f"no build is set for {key}: set one (latex_preview_set; from the shell, `galaxia "
+            raise R.PreviewError(f"no build is set for {key}: set one (latex_preview_set; from the shell, `lighthouse "
                                  f"apps call latex_preview_set`), or in the LaTeX editor")
         if row["needs_ok"]:
             if by != USER:
@@ -385,7 +385,7 @@ class Latex:
         if instance is None:
             return
         if name == "ended":
-            self.galaxia.at(instance).events.insert([{"type": "latex.preview_ran", "payload": {"key": run.key, **{
+            self.lighthouse.at(instance).events.insert([{"type": "latex.preview_ran", "payload": {"key": run.key, **{
                 k: value.get(k) for k in ("checkout", "command", "show", "by", "file", "state", "code", "started",
                                           "ended")}}}])
             return
@@ -399,9 +399,9 @@ class Latex:
                 with self.lock:
                     instance = self.keys.get(r.key)
                 try:
-                    shown = instance is not None and any(self.galaxia.at(i).panels.count() > 0
+                    shown = instance is not None and any(self.lighthouse.at(i).panels.count() > 0
                                                          for i in self.mine(instance.gatherer))
-                except GalaxiaError:
+                except LighthouseError:
                     shown = False
                 if shown:
                     r.unwatched = None
@@ -464,8 +464,8 @@ class Latex:
         links: Dict[str, set] = {}                               # project -> the folders linked to it
         for i in self.mine(here.instance.gatherer) or [here.instance]:
             try:
-                said = self.galaxia.at(i).events.read(["latex.overleaf"], limit=200)
-            except GalaxiaError:
+                said = self.lighthouse.at(i).events.read(["latex.overleaf"], limit=200)
+            except LighthouseError:
                 continue
             named = next((e["payload"] for e in reversed(said) if isinstance(e.get("payload"), dict)), None)
             root = (named or {}).get("root") or i.folder
@@ -527,7 +527,7 @@ class Latex:
                 return {"lines": [], "people": [], "project": project}
             try:
                 text = self.files.docs(here).view(path, root)   # its live documents' (FileEdit's)
-            except GalaxiaError:                             # not open live: as on disk
+            except LighthouseError:                             # not open live: as on disk
                 with open(real, encoding="utf-8", errors="replace") as fh:
                     text = fh.read()
             me = (self.overleaf.kept() or {}).get("user_id", "")
@@ -539,9 +539,9 @@ class Latex:
 
 
 if __name__ == "__main__":
-    galaxia = connect()
-    latex = setup(galaxia)
+    lighthouse = connect()
+    latex = setup(lighthouse)
     try:
-        galaxia.run()
+        lighthouse.run()
     finally:
         latex.close()

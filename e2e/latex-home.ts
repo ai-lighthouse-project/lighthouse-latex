@@ -2,21 +2,21 @@
 // draws an SVG -- a file opened as an agent's link to it opens it (`ag://latex/file/<path>`, drawn as Chat draws a
 // message and clicked), the app's pane and panel, one started as the reader starts an app -- the list's App Dock, "New
 // app" -- on a folder with its agent (and closed again), and what a preview's PDF viewer says. The calls its panel makes over its own connection to Lighthouse are held or
-// changed with Lighthouse's `holdCalls` (./galaxia/test).
+// changed with Lighthouse's `holdCalls` (./lighthouse/test).
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { APIRequestContext, FrameLocator, Page } from "@playwright/test";
-import { atEnd, closePanel, expect } from "./galaxia/test";
-import { CLAUDE, openActor } from "./galaxia/home";
-import { openAppsMenu, sidebar, sidebarMenu, sidebarPopupPage } from "./galaxia/sidebar";
+import { atEnd, closePanel, expect } from "./lighthouse/test";
+import { CLAUDE, openActor } from "./lighthouse/home";
+import { openAppsMenu, sidebar, sidebarMenu, sidebarPopupPage } from "./lighthouse/sidebar";
 
 export const editorPane = (page: Page) => page.locator("#top-row > .app-pane[data-app=latex]");
 export const editorPanel = (page: Page) => editorPane(page).frameLocator("iframe");
 
 export function project(): { repo: string; plot: string } {
-  const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "galaxia-latex-")));
+  const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "lighthouse-latex-")));
   const plot = path.join(repo, "plot.py");
   fs.writeFileSync(
     plot,
@@ -79,10 +79,10 @@ export async function openFile(page: Page, file: string) {
 }
 
 /** The page's opens of a LaTeX editor that name no folder given `folder()`'s: on the page's own connection (the system
- * tier's apps.open: Lighthouse's shipped opensAs) -- or, a Lighthouse from before it ships one (galaxia/connection.ts), its
+ * tier's apps.open: Lighthouse's shipped opensAs) -- or, a Lighthouse from before it ships one (lighthouse/connection.ts), its
  * POST /api/apps/open. */
 async function opensAt(page: Page, folder: () => string | undefined) {
-  const connection = await import("./galaxia/connection").catch(() => null);
+  const connection = await import("./lighthouse/connection").catch(() => null);
   if (connection)
     return connection.opensAs(page, (args, go) => {
       if (args.app !== "latex" || args.folder) return false;
@@ -105,8 +105,8 @@ export async function claudeRuns(page: Page) {
   };
   await homeAs(page, runs);
   // and the list's (the Sidebar's), which follows the home on its own connection -- a Lighthouse from before it ships no
-  // such helper (galaxia/sidebar.ts), and its list reads the page's home
-  const sidebar = await import("./galaxia/sidebar").catch(() => null);
+  // such helper (lighthouse/sidebar.ts), and its list reads the page's home
+  const sidebar = await import("./lighthouse/sidebar").catch(() => null);
   if (sidebar) await sidebar.sidebarHomeAs(page, runs);
 }
 
@@ -114,18 +114,18 @@ export async function claudeRuns(page: Page) {
 type Home = ReturnType<typeof JSON.parse>;
 /** The home the page follows as `change` makes it, held still from its first, as a load reads it: on the page's own
  * connection (the system tier's home.watch: Lighthouse's shipped pageHomeAs) -- or, a Lighthouse from before it ships one
- * (galaxia/connection.ts), its GET /api/home, its streams held back. */
+ * (lighthouse/connection.ts), its GET /api/home, its streams held back. */
 async function homeAs(page: Page, change: (home: Home) => Home) {
   type Connection = {
     pageHomeAs?: (page: Page, change: (home: Home) => Home, o: { still: boolean }) => Promise<unknown>;
   };
-  const connection = (await import("./galaxia/connection").catch(() => null)) as Connection | null;
+  const connection = (await import("./lighthouse/connection").catch(() => null)) as Connection | null;
   if (connection?.pageHomeAs) return void (await connection.pageHomeAs(page, change, { still: true }));
   await page.route("**/api/home", async (route) => {
     await route.fulfill({ json: change(await (await route.fetch()).json()) });
   });
-  const galaxia = (await import("./galaxia/test")) as unknown as { streamsAsRequests: (page: Page) => Promise<void> };
-  await galaxia.streamsAsRequests(page);
+  const lighthouse = (await import("./lighthouse/test")) as unknown as { streamsAsRequests: (page: Page) => Promise<void> };
+  await lighthouse.streamsAsRequests(page);
   await page.route("**/api/stream*", (route) => route.abort());
 }
 
@@ -180,13 +180,13 @@ export async function startEditor(page: Page, repo: string) {
 /** A run token of agent `sid`'s, as the agent service gives each run it launches one: a call made as an agent -- its
  * MCP server's, as its harness makes it -- carries one (Lighthouse's step 32.3a: one with none is refused). Minted in the
  * test's home (its /api/home's `home`), as Lighthouse's own tests mint one (run_tokens.py's `mint`), with the Python
- * Lighthouse is installed in (GALAXIA_PYTHON, as playwright.config.ts has it). */
+ * Lighthouse is installed in (LIGHTHOUSE_PYTHON, as playwright.config.ts has it). */
 export async function runToken(page: Page, sid: string): Promise<string> {
   const home = String((await (await page.request.get("/api/home")).json()).home || "");
   expect(home).not.toBe("");
-  return execFileSync(process.env.GALAXIA_PYTHON || "python3", [
+  return execFileSync(process.env.LIGHTHOUSE_PYTHON || "python3", [
     "-c",
-    "import sys; from galaxia.agents.execution.runtime import run_tokens; print(run_tokens.mint(sys.argv[1], home=sys.argv[2]))",
+    "import sys; from lighthouse.agents.execution.runtime import run_tokens; print(run_tokens.mint(sys.argv[1], home=sys.argv[2]))",
     sid,
     home,
   ])

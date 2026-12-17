@@ -3,15 +3,15 @@
 // the file's row in the tree and in the header ("1 proposal in other files"), which opens the next such file at it.
 import fs from "node:fs";
 import path from "node:path";
-import * as galaxia from "./galaxia/test";
-import { expect, test } from "./galaxia/test";
+import * as lighthouse from "./lighthouse/test";
+import { expect, test } from "./lighthouse/test";
 import { editorPanel, endEditor, project, runToken, startEditor } from "./latex-home";
 
 // The apps' frames in one process in Chrome (Lighthouse's oneProcess): the editor closed by its row's card (endEditor's
 // closePanel) is a hover from the page into the Sidebar's frame -- the list, where Lighthouse draws it -- and on to its
 // card's popup, which Playwright's pointer does not carry across processes. A Lighthouse from before the Sidebar ships none,
 // and needs none: its list is the page's own.
-(galaxia as { oneProcess?: () => void }).oneProcess?.();
+(lighthouse as { oneProcess?: () => void }).oneProcess?.();
 
 test("in Review its actor's edit to a file not open is a proposal too, counted in the tree and opened from the header", async ({
   page,

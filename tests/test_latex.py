@@ -1,12 +1,12 @@
 """The LaTeX editor app (app.toml, backend.py): set up as the Browser and DocWriter are -- one per LaTeX editor started,
 on a folder, its tools its attached actor's -- its panel and its routes over Lighthouse's files shared live
-(galaxia-fileedit, whose own tests are that library's), and each git project's preview beside the file -- the command
+(lighthouse-fileedit, whose own tests are that library's), and each git project's preview beside the file -- the command
 its Execute runs in the checkout of the file open, and what it makes -- kept as its events (each project's by its
 repository, shared by the gatherer's LaTeX editors), set by the user (its panel) or an agent (its tools; from its shell,
-`galaxia apps call latex_preview_<...>`), an agent's command run only once the user lets it; its runs told to its
+`lighthouse apps call latex_preview_<...>`), an agent's command run only once the user lets it; its runs told to its
 panels, its files served on its own origin. Its backend alone against the fake Lighthouse (AppTest); through a platform
 with it installed (ServedTest, EditToolsTest): its panel and what it serves, its agent's tools as the gateway calls
-them, a file open in its panel (its own connection: galaxia.testing's Panel) and changed as its mode says."""
+them, a file open in its panel (its own connection: lighthouse.testing's Panel) and changed as its mode says."""
 import json
 import os
 import shutil
@@ -19,11 +19,11 @@ from unittest import mock
 
 from latexhome import APP, CHAPTER, LOG, faked, free_port, git, project
 
-from galaxia.testing import Platform, HomeBase, Panel
-from galaxia_app.links import FILE_FORM
-from galaxia_app.manifest import load
+from lighthouse.testing import Platform, HomeBase, Panel
+from lighthouse_app.links import FILE_FORM
+from lighthouse_app.manifest import load
 
-from galaxia_latex import backend as B
+from lighthouse_latex import backend as B
 
 
 class ManifestTest(unittest.TestCase):
@@ -38,9 +38,9 @@ class ManifestTest(unittest.TestCase):
         self.assertTrue(latex.capabilities.docs and latex.capabilities.message_actors and latex.capabilities.actors)
         self.assertNotIn("editor_", latex.instructions)
         self.assertIn("latex_preview_set", latex.instructions)              # its own instructions say how it is run,
-        self.assertIn("galaxia apps call latex_preview_", latex.instructions)    # from the shell too
-        self.assertNotIn("`ag ", latex.instructions)                              # and no command but `galaxia`
-        self.assertEqual(latex.backend.command, ("python", "-m", "galaxia_latex.backend"))   # a program of its own
+        self.assertIn("lighthouse apps call latex_preview_", latex.instructions)    # from the shell too
+        self.assertNotIn("`ag ", latex.instructions)                              # and no command but `lighthouse`
+        self.assertEqual(latex.backend.command, ("python", "-m", "lighthouse_latex.backend"))   # a program of its own
 
     def test_a_link_opens_a_file_by_its_absolute_path(self):
         m = load(APP)
@@ -206,7 +206,7 @@ class ServedBase(HomeBase):
 
     def at_app(self, path, method="GET", body=None, own=True, panel=None):
         """(status, headers, bytes) of a request to its own origin, as its panel makes it (`own`: from its origin;
-        `panel`: a Panel, the request naming it, as the panel kit's galaxia.request does)."""
+        `panel`: a Panel, the request naming it, as the panel kit's lighthouse.request does)."""
         port = int(self.origin.rsplit(":", 1)[1])
         status, got, headers = self.d.ask(method, path, body, port,
                                           {**({"Origin": self.origin} if own and method != "GET" else {}),
@@ -230,7 +230,7 @@ class ServedBase(HomeBase):
         edit guard asks (POST /api/apps/guard): why it may not (an app it is attached to refuses it), else None. The
         call carries a run token of `channel`'s, as a run's edit guard does -- since Lighthouse's step 32.3a one made as
         an agent with none is refused -- minted in the test's home, as Lighthouse's own conformance session mints one."""
-        from galaxia.agents.execution.runtime import run_tokens
+        from lighthouse.agents.execution.runtime import run_tokens
         query = urllib.parse.urlencode({"gatherer": "g", "channel": channel})
         status, got, _ = self.d.ask("POST", f"/api/apps/guard?{query}", {"path": path},
                                     headers={"Authorization": f"Bearer {run_tokens.mint(channel, home=self.d.home)}"})
@@ -256,7 +256,7 @@ class ServedTest(ServedBase):
         csp = " ".join(v for k, v in headers.items() if k.lower() == "content-security-policy")
         self.assertIn("sandbox", csp)                                      # a page it shows: no script of the panel's
         self.assertIn("frame-ancestors 'self'", csp)
-        self.assertEqual(self.at_app(f"/api/preview/files/{about['token']}/..%2F..%2Fhome%2Fgalaxia.db?{q}")[0], 403)
+        self.assertEqual(self.at_app(f"/api/preview/files/{about['token']}/..%2F..%2Fhome%2Flighthouse.db?{q}")[0], 403)
         self.assertEqual(self.at_app(f"/api/preview/files/{'0' * 16}/out.svg?{q}")[0], 404)
 
     def test_its_panel_its_page_s_helpers_and_the_editor_bundle(self):
@@ -264,7 +264,7 @@ class ServedTest(ServedBase):
             return next(v for k, v in headers.items() if k.lower() == "content-type").split(";")[0]
         status, _, raw = self.at_app("/")
         self.assertEqual(status, 200)
-        for script in (b'src="/_galaxia/galaxia.js"', b'<script type="module" src="latex.js">'):   # its module, after
+        for script in (b'src="/_lighthouse/lighthouse.js"', b'<script type="module" src="latex.js">'):   # its module, after
             self.assertIn(script, raw)                                                            # the kit
         self.assertNotIn(b"/_ag/", raw)                                   # nothing of the platform's old paths
         for lib, says in (("marked.min.js", b"marked"), ("purify.min.js", b"DOMPurify")):   # its own: a preview's Markdown
@@ -291,7 +291,7 @@ class ServedTest(ServedBase):
         self.assertIn(b"hlLines", raw)                                    # the platform's highlighter, in its bundle
 
     def test_an_agent_sets_shows_and_runs_it(self):
-        """As its agent calls its tools (the gateway's call; from its shell, `galaxia apps call latex_preview_<op>`, the
+        """As its agent calls its tools (the gateway's call; from its shell, `lighthouse apps call latex_preview_<op>`, the
         same): an agent's command waits for the user to let it run; its run's problems as lines."""
         self.d.in_task(self.inst, "c1")                          # its LaTeX editor's actor
         show = lambda: json.loads(self.tool("latex_preview_show", {"path": self.repo}))   # noqa: E731
@@ -338,7 +338,7 @@ class EditToolsTest(ServedBase):
                 if e["payload"].get("stream") != "Apps"]
 
     def state(self):
-        """The open file's state as its streams send it (its backend's edit/state: galaxia-fileedit's live
+        """The open file's state as its streams send it (its backend's edit/state: lighthouse-fileedit's live
         documents)."""
         where = urllib.parse.urlencode({"path": self.plot, "root": self.repo})
         status, _, raw = self.at_app(f"/api/edit/state?{self.q}&{where}")

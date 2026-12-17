@@ -8,10 +8,10 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import * as galaxia from "./galaxia/test";
-import { appFrame, closePanel, expect, holdCalls, modKey, test } from "./galaxia/test";
-import { CLAUDE, CODEX, GATHERER, NOW, openActor } from "./galaxia/home";
-import { openAppsMenu } from "./galaxia/sidebar";
+import * as lighthouse from "./lighthouse/test";
+import { appFrame, closePanel, expect, holdCalls, modKey, test } from "./lighthouse/test";
+import { CLAUDE, CODEX, GATHERER, NOW, openActor } from "./lighthouse/home";
+import { openAppsMenu } from "./lighthouse/sidebar";
 import {
   claudeRuns,
   editorPane,
@@ -31,7 +31,7 @@ import {
 // closePanel) is a hover from the page into the Sidebar's frame -- the list, where Lighthouse draws it -- and on to its
 // card's popup, which Playwright's pointer does not carry across processes. A Lighthouse from before the Sidebar ships none,
 // and needs none: its list is the page's own.
-(galaxia as { oneProcess?: () => void }).oneProcess?.();
+(lighthouse as { oneProcess?: () => void }).oneProcess?.();
 
 test("the New app menu offers it once, with its agent: its box asks the folder and harness first", async ({ page }) => {
   await claudeRuns(page); // so the apps "with an agent" are offered at all
@@ -340,7 +340,7 @@ test("the tree shows a closed actor that changed a file only while a change of i
   )!.agents;
   const open = agents.find((a) => a.name?.text === CLAUDE)!;
   const closed = agents.find((a) => (a.last_user_message || "").startsWith(CODEX))!;
-  // the Codex actor closed, as its panel is told of the group's actors (galaxia.agents.list)
+  // the Codex actor closed, as its panel is told of the group's actors (lighthouse.agents.list)
   type Listed = { channel: string; status?: unknown; last?: number }[];
   await holdCalls(
     page,

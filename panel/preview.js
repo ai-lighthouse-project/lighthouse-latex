@@ -6,7 +6,7 @@
 // edShowFile). Hidden until it is first run, or opened by its button; its × hides it again. A LaTeX build's errors,
 // warnings and bad boxes (its log's, read by the backend: runs.problems) are listed under Problems, each opening its
 // file at its line, and marked on those lines in the LaTeX editor (edProblems).
-import { atEditor, el, galaxia, instanceId, shownTheme } from "/api/fileedit/page.js";
+import { atEditor, el, lighthouse, instanceId, shownTheme } from "/api/fileedit/page.js";
 import { ed, edPdfViewer, edShowFile } from "/api/fileedit/editor.js";
 import { edExecute, edPreviewShown, edProblems, pvPath } from "./latex.js";
 
@@ -57,12 +57,12 @@ export function pvMount(box) {
       el("pre", { class: "pv-out", tabindex: "0", "aria-label": "Output", hidden: "" }),
       el("button", { type: "button", class: "pv-busy", hidden: "",
         title: "Rebuilding · click to see the output" }))));
-  pvApi = pvMake(galaxia, box.firstChild);
+  pvApi = pvMake(lighthouse, box.firstChild);
   let shown = pvKept().shown;                        // this LaTeX editor's, else as the last one was left
   if (typeof shown !== "boolean") try { shown = localStorage.getItem("ag-editor-preview-shown") === "1"; } catch (e) { shown = false; }
   if (shown) queueMicrotask(() => pvShow(true));     // (once the LaTeX editor has its folder: edMount)
 }
-// `g`: the panel kit's object (galaxia), connected: its own tools called as the user (tools.call), its backend's messages
+// `g`: the panel kit's object (lighthouse), connected: its own tools called as the user (tools.call), its backend's messages
 // (ui.onMessage), its instance.
 function pvMake(g, root) {
   const OUT_MAX = 300000;                               // the most characters of a run's output kept here
@@ -78,7 +78,7 @@ function pvMake(g, root) {
     back: pvKept(), outTop: null, resultTop: null, probsTop: null };  // back: as it was left (pvKept), taken once each; *Top: its scrolls
 
   // ---- helpers
-  function el(...a) { return window.agKit.el(...a); }   // the panels' kit (Lighthouse's /_galaxia/kit.js)
+  function el(...a) { return window.agKit.el(...a); }   // the panels' kit (Lighthouse's /_lighthouse/kit.js)
   const spell = (s) => s < 60 ? `${Math.round(s)}s` : s < 3600 ? `${Math.floor(s / 60)}m ${Math.round(s % 60)}s` : `${Math.floor(s / 3600)}h ${Math.round((s % 3600) / 60)}m`;
   const ago = (t) => { const s = Math.max(0, Date.now() / 1000 - (t || 0)); return s < 60 ? "just now" : s < 3600 ? `${Math.floor(s / 60)} min ago` : s < 86400 ? `${Math.floor(s / 3600)} h ago` : `${Math.floor(s / 86400)} d ago`; };
   const clean = (t) => t.replace(ANSI, "").replace(/\r\n/g, "\n").split("\n")
