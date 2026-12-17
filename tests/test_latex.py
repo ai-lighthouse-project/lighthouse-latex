@@ -48,7 +48,10 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(m.link("file/Users/me/app/main.py")[1], {"path": "Users/me/app/main.py"})
         self.assertEqual(m.link("file//Users/me/my%20app/main.py")[1], {"path": "/Users/me/my app/main.py"})
         self.assertIsNone(m.link("file"))
-        self.assertIn("Attached to more than one LaTeX Editor, add `?instance=<its id>`", m.told())
+        told = m.told()                                  # (Lighthouse's links: each names its instance, or a new one)
+        self.assertIn("Each link names its LaTeX Editor: `?instance=<its id>` before any #", told)
+        self.assertIn("For a new LaTeX Editor instead, `?new=1&machine=<machine>`", told)   # many: a new one offered
+        self.assertIn("A link that names neither opens nothing.", told)
 
 
 class AppBase(unittest.TestCase):
