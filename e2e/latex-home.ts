@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import type { APIRequestContext, FrameLocator, Page } from "@playwright/test";
 import { atEnd, closePanel, expect } from "./lighthouse/test";
+import { GATHERER } from "./lighthouse/home";
 import { CLAUDE, openActor } from "./lighthouse/home";
 import { openAppsMenu, sidebar, sidebarMenu, sidebarPopupPage } from "./lighthouse/sidebar";
 
@@ -62,6 +63,15 @@ async function says(page: Page, id: string, md: string) {
 }
 
 let links = 0;
+/** What an agent's link to a file names, as Lighthouse's links say it must (they open only the instance they
+ * name, or a new one on the machine they name; one naming neither opens nothing): the LaTeX editor open in the test
+ * home's gatherer, else a new one here. */
+async function linkTarget(page: Page): Promise<string> {
+  const got = await page.request.get(`/api/apps?gatherer=${encodeURIComponent(GATHERER)}`);
+  const listed = (await got.json()) as { instances?: { id: string; app: string }[] };
+  const open = listed.instances?.find((i) => i.app === "latex");
+  return open ? `?instance=${open.id}` : "?new=1&machine=local";
+}
 const folderOf = new WeakMap<Page, string>(); // the folder a LaTeX editor the page opens with none named is opened on
 /** The file opened in a LaTeX editor as an agent's link to it opens it: the one open takes it, else a new one -- on the
  * file's folder: the test home's actors work in a folder that is not there (a link of theirs names none), so the
@@ -70,7 +80,8 @@ export async function openFile(page: Page, file: string) {
   if (!folderOf.has(page)) await opensAt(page, () => folderOf.get(page));
   folderOf.set(page, path.dirname(file));
   const n = ++links;
-  const link = await says(page, `said-${n}`, `[${path.basename(file)}](ag://latex/file${file})`);
+  const target = await linkTarget(page);
+  const link = await says(page, `said-${n}`, `[${path.basename(file)}](ag://latex/file${file}${target})`);
   await link.click();
   await expect(editorPane(page)).toHaveCount(1);
   await expect(editorPanel(page).locator(".ed-head .ed-path")).toContainText(path.basename(file));
